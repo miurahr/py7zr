@@ -22,6 +22,7 @@
 # Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 #
 import bz2
+import functools
 import lzma
 import struct
 import sys
@@ -182,6 +183,12 @@ class AESCompressor(ISevenZipCompressor):
         return res
 
 
+@functools.lru_cache(maxsize=64)
+def _cached_key(password: str, numcyclespower: int, salt: bytes) -> bytes:
+    """Derive (and cache) a 7zAES key so many folders sharing parameters cost one derivation."""
+    return calculate_key(password.encode("utf-16LE"), numcyclespower, salt, "sha256")
+
+
 class AESDecompressor(ISevenZipDecompressor):
     """Decrypt data"""
 
@@ -202,7 +209,7 @@ class AESDecompressor(ISevenZipDecompressor):
                 raise UnsupportedCompressionMethodError(firstbyte, "7zAES NumCyclesPower too large")
             if ivsize < 16:
                 iv += bytes("\x00" * (16 - ivsize), "ascii")
-            key = calculate_key(password.encode("utf-16LE"), numcyclespower, salt, "sha256")
+            key = _cached_key(password, numcyclespower, salt)
             self.cipher = AES.new(key, AES.MODE_CBC, iv)
             if blocksize:
                 self.buf = Buffer(size=blocksize + 16)
