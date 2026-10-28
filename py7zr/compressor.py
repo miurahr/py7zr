@@ -194,12 +194,12 @@ class AESDecompressor(ISevenZipDecompressor):
             secondbyte = aes_properties[1]
             saltsize += secondbyte >> 4
             ivsize += secondbyte & 0x0F
-            assert len(aes_properties) == 2 + saltsize + ivsize
+            if len(aes_properties) != 2 + saltsize + ivsize:
+                raise UnsupportedCompressionMethodError(firstbyte, "Wrong 7zAES properties")
             salt = aes_properties[2 : 2 + saltsize]
             iv = aes_properties[2 + saltsize : 2 + saltsize + ivsize]
-            assert len(salt) == saltsize
-            assert len(iv) == ivsize
-            assert numcyclespower <= 24
+            if numcyclespower > 24:
+                raise UnsupportedCompressionMethodError(firstbyte, "7zAES NumCyclesPower too large")
             if ivsize < 16:
                 iv += bytes("\x00" * (16 - ivsize), "ascii")
             key = calculate_key(password.encode("utf-16LE"), numcyclespower, salt, "sha256")
