@@ -1549,7 +1549,7 @@ def unpack_7zarchive(archive, path, extra=None):
         arc.extractall(path)
 
 
-def pack_7zarchive(base_name, base_dir, owner=None, group=None, dry_run=None, logger=None):
+def pack_7zarchive(base_name, base_dir, owner=None, group=None, dry_run=None, logger=None, root_dir=None):
     """Create a 7z archive; a helper for :func:`shutil.register_archive_format`.
 
     Register it once, then create archives with :func:`shutil.make_archive`:
@@ -1568,6 +1568,10 @@ def pack_7zarchive(base_name, base_dir, owner=None, group=None, dry_run=None, lo
     :param group: Unused; accepted for :mod:`shutil` compatibility.
     :param dry_run: When true, only return the archive name.
     :param logger: An optional logger used in dry-run mode.
+    :param root_dir: Directory that becomes the root of the archive. When
+        given, *base_dir* is resolved relative to it instead of the current
+        working directory. Accepted for :func:`shutil.make_archive`
+        compatibility (see :data:`supports_root_dir`).
     :return: The archive file name, ``base_name + ".7z"``.
     """
     target_name = f"{base_name}.7z"
@@ -1575,9 +1579,29 @@ def pack_7zarchive(base_name, base_dir, owner=None, group=None, dry_run=None, lo
         if logger is not None:
             logger.debug("py7zr: creating '%s' from '%s'", target_name, base_dir)
         return target_name
-    with SevenZipFile(target_name, mode="w") as archive:
-        archive.writeall(path=base_dir)
+    if root_dir is not None:
+        # Resolve base_dir against root_dir without permanently changing the
+        # process-wide current working directory (thread-safe, unlike the
+        # chdir fallback shutil uses for archivers without supports_root_dir).
+        save_cwd = os.getcwd()
+        try:
+            if logger is not None:
+                logger.debug("changing into '%s'", root_dir)
+            os.chdir(root_dir)
+            with SevenZipFile(target_name, mode="w") as archive:
+                archive.writeall(path=base_dir)
+        finally:
+            os.chdir(save_cwd)
+    else:
+        with SevenZipFile(target_name, mode="w") as archive:
+            archive.writeall(path=base_dir)
     return target_name
+
+
+# Advertise to :func:`shutil.make_archive` that we handle ``root_dir``
+# ourselves (available since Python 3.11). This avoids shutil's process-wide
+# chdir fallback and makes ``root_dir``/``dry_run`` behave reliably.
+pack_7zarchive.supports_root_dir = True
 
 
 class Worker:

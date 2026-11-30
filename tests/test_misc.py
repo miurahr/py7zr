@@ -46,6 +46,37 @@ def test_compress_to_multi_volume(tmp_path):
 
 
 @pytest.mark.misc
+def test_pack_7zarchive_root_dir_and_dry_run(tmp_path):
+    """Regression test for issue #413: pack_7zarchive must honor root_dir
+    (resolving base_dir against it without a process-wide chdir leak) and
+    must not create an archive when dry_run is true."""
+    root = tmp_path.joinpath("root")
+    root.mkdir()
+    root.joinpath("db.sqlite3").write_text("hello")
+    base = str(tmp_path.joinpath("out"))
+    cwd_before = os.getcwd()
+
+    shutil.register_archive_format("7zip", py7zr.pack_7zarchive, description="7zip archive")
+    try:
+        # dry_run must not create the archive
+        name = shutil.make_archive(base, "7zip", root_dir=str(root), base_dir="db.sqlite3", dry_run=True)
+        assert name == base + ".7z"
+        assert not os.path.exists(name)
+        assert os.getcwd() == cwd_before
+        # real run resolves base_dir against root_dir and leaves cwd untouched
+        name = shutil.make_archive(base, "7zip", root_dir=str(root), base_dir="db.sqlite3")
+        assert os.path.exists(name)
+        assert os.getcwd() == cwd_before
+        # archive round-trips
+        out = tmp_path.joinpath("extracted")
+        shutil.register_unpack_format("7zip", [".7z"], py7zr.unpack_7zarchive)
+        shutil.unpack_archive(name, str(out))
+        assert out.joinpath("db.sqlite3").read_text() == "hello"
+    finally:
+        os.chdir(cwd_before)
+
+
+@pytest.mark.misc
 def test_copy_bcj_file(tmp_path):
     with py7zr.SevenZipFile(testdata_path.joinpath("copy_bcj_1.7z").open(mode="rb")) as ar:
         ar.extractall(tmp_path)
