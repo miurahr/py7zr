@@ -2,7 +2,7 @@
 #
 # p7zr library
 #
-# Copyright (c) 2019-2023 Hiroshi Miura <miurahr@linux.com>
+# Copyright (c) 2019-2026 Hiroshi Miura <miurahr@linux.com>
 # Copyright (c) 2004-2015 by Joachim Bauch, mail@joachim-bauch.de
 # 7-Zip Copyright (C) 1999-2010 Igor Pavlov
 # LZMA SDK Copyright (C) 1999-2010 Igor Pavlov
@@ -29,7 +29,7 @@ import time
 import zlib
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import Any, Optional, Union
+from typing import Any, BinaryIO, Tuple, Union
 
 import bcj
 import inflate64
@@ -65,13 +65,17 @@ from py7zr.properties import (
     get_default_blocksize,
 )
 
-try:
-    import brotli  # type: ignore  # noqa
-except ImportError:
+if sys.implementation.name == "cpython":
+    try:
+        import brotli  # type: ignore  # noqa
+    except ImportError:
+        brotli = None
+else:
     try:
         import brotlicffi as brotli  # type: ignore  # noqa
     except ImportError:
         brotli = None
+
 brotli_major = 1
 brotli_minor = 0
 
@@ -898,12 +902,14 @@ class SevenZipCompressor:
             },
         )
 
-    def compress(self, fd, fp, crc=0, *, callback: ArchiveCallback | None = None):
+    def compress(
+        self, fd: BinaryIO, fp: BinaryIO, crc=0, *, callback: ArchiveCallback | None = None
+    ) -> Tuple[int, int, int]:
         previous_update_at = time.monotonic() if callback is not None else 0.0
         processed_bytes = 0
         data = fd.read(self._block_size)
-        insize = len(data)
-        foutsize = 0
+        insize: int = len(data)
+        foutsize: int = 0
         while data:
             if callback is not None:
                 processed_bytes += len(data)
@@ -1217,7 +1223,7 @@ class SupportedMethods:
     @classmethod
     def raise_unsupported_filter_id(cls, filter_id):
         raise UnsupportedCompressionMethodError(
-            filter_id, "Found an unsupported filter id is specified." "Please use another compression method."
+            filter_id, "Found an unsupported filter id is specified. Please use another compression method."
         )
 
 
