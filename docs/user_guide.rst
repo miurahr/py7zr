@@ -201,6 +201,49 @@ Here is a simple example to make 7-zip archive.
         archive.writeall("target/")
 
 
+Display compression progress
+----------------------------
+
+Pass an ``ArchiveCallback`` instance to a write method to receive progress
+while a large file is being compressed. This example prints the percentage
+of input bytes processed for each file:
+
+.. code-block:: python
+
+    import py7zr
+    from py7zr.callbacks import ArchiveCallback
+
+    class Progress(ArchiveCallback):
+        def report_start_preparation(self):
+            pass
+
+        def report_start(self, processing_file_path, processing_bytes):
+            self.name = processing_file_path
+            self.total = int(processing_bytes)
+            self.processed = 0
+
+        def report_update(self, decompressed_bytes):
+            self.processed += int(decompressed_bytes)
+            percent = 100 * self.processed / self.total if self.total else 100
+            print(f"{self.name}: {percent:.0f}%")
+
+        def report_end(self, processing_file_path, wrote_bytes):
+            pass
+
+        def report_postprocess(self):
+            pass
+
+        def report_warning(self, message):
+            print(message)
+
+    with py7zr.SevenZipFile("Archive.7z", "w") as archive:
+        archive.writeall("target/", "target", callback=Progress())
+
+The same callback works with ``write``, ``writef`` and ``writestr``.
+The percentage measures input processing; leaving the ``with`` block finishes
+the archive. See :ref:`archive-progress` for event ordering and byte-count details.
+
+
 Append files to archive
 -----------------------
 
@@ -271,6 +314,44 @@ following example do it for you.
     with multivolumefile.open('example.7z', mode='wb', volume_size=10240) as target_archive:
         with SevenZipFile(target_archive, 'w') as archive:
             archive.writeall(target, 'target')
+
+
+.. _archive-progress:
+
+Compression progress
+~~~~~~~~~~~~~~~~~~~~
+
+All four write methods accept a keyword-only *callback* argument. Subclass
+``py7zr.callbacks.ArchiveCallback`` and implement its six methods. Callbacks
+run synchronously in the calling thread; their exceptions stop the operation
+and propagate to the caller. An error while processing a member, including
+its start/update/end callbacks, makes later write calls raise ``RuntimeError``.
+``close()`` then releases resources without finalizing the incomplete archive;
+discard that archive. Errors in argument validation or preparation leave the
+archive writable. A postprocess error occurs after members are complete and
+also allows further writing.
+Do not modify the archive or input from a callback.
+
+Each call reports preparation, then start/update/end events for each member,
+then postprocess on success. ``writeall`` reports one preparation/postprocess
+pair for the entire directory tree. Names use the member's archive path and
+all byte counts are decimal strings:
+
+* ``report_start(name, size)`` gives the uncompressed input size. Directories
+  have size zero. A stored symlink's input is its UTF-8 encoded link target.
+* ``report_update(size)`` gives input bytes processed since the previous
+  update, approximately once per second and at member completion. Empty
+  members receive a zero-byte update. Sum these increments to show progress.
+* ``report_end(name, size)`` gives compressed bytes emitted while processing
+  that member. Solid compression may buffer output across members, so this
+  is not the final compressed size of the member.
+
+``report_postprocess()`` marks successful completion of the write call.
+The compressor still needs to flush buffered data and write archive headers
+when the archive is closed; reaching 100 percent input progress does not
+mean the archive is ready to read. ``close()`` does not retain or invoke the
+callback. ``report_warning(message)`` is part of the common callback interface
+and is not currently emitted during archiving.
 
 
 .. _compression_methods:
