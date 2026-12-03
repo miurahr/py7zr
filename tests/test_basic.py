@@ -367,6 +367,16 @@ def test_py7zr_list_values():
     assert file_list[3].crc32 == 0x80FC72BE
 
 
+@pytest.mark.api
+def test_py7zr_list_member_without_lastwritetime():
+    with py7zr.SevenZipFile(os.path.join(testdata_path, "test_1.7z"), "r") as z:
+        z.files[1].file_properties()["lastwritetime"] = None
+        file_list = z.list()
+    assert file_list[0].creationtime is not None
+    assert file_list[1].creationtime is None
+    assert file_list[2].creationtime is not None
+
+
 @pytest.mark.basic
 def test_multiple_uses():
     with py7zr.SevenZipFile(os.path.join(testdata_path, "test_multiple.7z"), "w") as archive:
