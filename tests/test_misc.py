@@ -250,3 +250,17 @@ class Generator(io.BufferedIOBase):
 
     def generate_raw_bytes(self, size):
         return bytes(size)
+
+
+@pytest.mark.misc
+def test_extract_junction_rejected_when_symlink_disabled(tmp_path):
+    # A junction carries FILE_ATTRIBUTE_DIRECTORY too, so it must be rejected before the directory branch.
+    import stat
+
+    with py7zr.SevenZipFile(testdata_path.joinpath("test_1.7z").open(mode="rb")) as archive:
+        member = next(f for f in archive.files if f.filename == "scripts")
+        member._file_info["attributes"] = stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT
+        assert member.is_directory and member.is_junction
+        with pytest.raises(ValueError):
+            archive.extract(path=tmp_path, targets=["scripts"], enable_symlink=False)
+    assert not tmp_path.joinpath("scripts").exists()

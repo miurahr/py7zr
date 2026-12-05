@@ -759,6 +759,14 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 else:
                     fname = outfilename.as_posix()
                     self.worker.register_filelike(f.id, MemIO(fname, writer_factory))
+            elif f.is_symlink or f.is_junction:
+                # Checked before is_directory: a junction also carries the directory attribute.
+                if enable_symlink:
+                    self.worker.register_filelike(f.id, outfilename)
+                else:
+                    # Archive has symlink or junction
+                    # this has security consequences.
+                    raise ValueError("Archive has symbolic link that is not explicitly enabled.")
             elif f.is_directory:
                 if not outfilename.exists():
                     target_dirs.append(outfilename)
@@ -767,13 +775,6 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     pass
             elif f.is_socket:
                 pass  # TODO: implement me.
-            elif f.is_symlink or f.is_junction:
-                if enable_symlink:
-                    self.worker.register_filelike(f.id, outfilename)
-                else:
-                    # Archive has symlink or junction
-                    # this has security consequences.
-                    raise ValueError("Archive has symbolic link that is not explicitly enabled.")
             else:
                 self.worker.register_filelike(f.id, outfilename)
                 target_files.append((outfilename, f.file_properties()))
