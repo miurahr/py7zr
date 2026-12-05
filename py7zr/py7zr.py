@@ -1156,8 +1156,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :return: A list of :class:`FileInfo` objects, in archive order.
         """
         alist: list[FileInfo] = []
-        lastmodified: datetime.datetime | None = None
         for f in self.files:
+            lastmodified: datetime.datetime | None = None
             if f.lastwritetime is not None:
                 lastmodified = filetime_to_dt(f.lastwritetime)
             alist.append(
