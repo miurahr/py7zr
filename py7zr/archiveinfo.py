@@ -989,9 +989,10 @@ class FilesInfo:
 
     def _read_times(self, fp: BinaryIO, name: str) -> None:
         defined = read_boolean(fp, len(self.files), checkall=True)
-        # NOTE: the "external" flag is currently ignored, should be 0x00
+        # External time data is not supported.
         external = fp.read(1)
-        assert external == b"\x00"
+        if external != b"\x00":
+            raise Bad7zFile("Invalid time external flag")
         for i, f in enumerate(self.files):
             f[name] = ArchiveTimestamp(read_real_uint64(fp)[0]) if defined[i] else None
 
