@@ -545,6 +545,13 @@ def test_localtime_tzname():
 
 
 @pytest.mark.unit
+def test_archive_timestamp_repr():
+    ts = py7zr.helpers.ArchiveTimestamp(134000000000000000)
+    assert repr(ts) == "ArchiveTimestamp(134000000000000000)"
+    assert str(ts) == "ArchiveTimestamp(134000000000000000)"
+
+
+@pytest.mark.unit
 def test_read_crcs():
     """Unit test for read_crcs()"""
     buf = io.BytesIO()
