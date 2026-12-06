@@ -250,3 +250,72 @@ class Generator(io.BufferedIOBase):
 
     def generate_raw_bytes(self, size):
         return bytes(size)
+
+
+@pytest.mark.misc
+def test_extract_junction_rejected_when_symlink_disabled(tmp_path):
+    # A junction carries FILE_ATTRIBUTE_DIRECTORY too, so it must be rejected before the directory branch.
+    import stat
+
+    with py7zr.SevenZipFile(testdata_path.joinpath("test_1.7z").open(mode="rb")) as archive:
+        member = next(f for f in archive.files if f.filename == "scripts")
+        member._file_info["attributes"] = stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT
+        assert member.is_directory and member.is_junction
+        with pytest.raises(ValueError):
+            archive.extract(path=tmp_path, targets=["scripts"], enable_symlink=False)
+    assert not tmp_path.joinpath("scripts").exists()
+
+
+class _NullExtractCallback(py7zr.callbacks.ExtractCallback):
+    def report_start_preparation(self):
+        pass
+
+    def report_start(self, processing_file_path, processing_bytes):
+        pass
+
+    def report_update(self, decompressed_bytes):
+        pass
+
+    def report_end(self, processing_file_path, wrote_bytes):
+        pass
+
+    def report_warning(self, message):
+        pass
+
+    def report_postprocess(self):
+        pass
+
+
+@pytest.mark.misc
+def test_extract_rejected_symlink_stops_reporter(tmp_path):
+    import stat
+
+    with py7zr.SevenZipFile(testdata_path.joinpath("test_1.7z").open(mode="rb")) as archive:
+        member = next(f for f in archive.files if f.filename == "scripts")
+        member._file_info["attributes"] = stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT
+        for _ in range(2):  # retry after reset must not leave a reporter behind either
+            with pytest.raises(ValueError):
+                archive.extract(path=tmp_path, targets=["scripts"], callback=_NullExtractCallback(), enable_symlink=False)
+            assert archive.reporterd is None
+            archive.reset()
+
+
+@pytest.mark.misc
+def test_stale_reporter_sentinel_not_consumed_after_reset(tmp_path):
+    class _RecordingCallback(_NullExtractCallback):
+        def __init__(self):
+            self.ended = []
+
+        def report_end(self, processing_file_path, wrote_bytes):
+            self.ended.append(processing_file_path)
+
+    with py7zr.SevenZipFile(testdata_path.joinpath("test_1.7z").open(mode="rb")) as archive:
+        archive.extractall(path=tmp_path.joinpath("first"))
+        # A stop sentinel left over by a reporter that did not consume it in time.
+        archive.q.put_nowait(None)
+        archive.reset()
+        callback = _RecordingCallback()
+        archive.extractall(path=tmp_path.joinpath("second"), callback=callback)
+        reporter = archive.reporterd
+    assert not reporter.is_alive()
+    assert len(callback.ended) > 0
