@@ -1791,6 +1791,7 @@ class Worker:
                     if f.is_junction and not isinstance(fileish, MemIO) and sys.platform == "win32":
                         with io.BytesIO() as ofp:
                             self.decompress(fp, f.folder, ofp, f.uncompressed, f.compressed, src_end, q)
+                            ofp.seek(0)
                             dst: str = ofp.read().decode("utf-8")
                             if is_path_valid(fileish.parent.joinpath(dst), path):
                                 # fileish.unlink(missing_ok=True) > py3.7
