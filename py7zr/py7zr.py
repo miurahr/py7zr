@@ -704,7 +704,11 @@ class SevenZipFile(contextlib.AbstractContextManager):
         if callback is None:
             pass
         elif isinstance(callback, ExtractCallback):
-            self.reporterd = Thread(target=self.reporter, args=(callback,), daemon=True)
+            # Each reporter gets its own queue, so a stop sentinel left behind by an
+            # earlier reporter can never be consumed by this one.
+            self._stop_reporter()
+            self.q = queue.Queue()
+            self.reporterd = Thread(target=self.reporter, args=(callback, self.q), daemon=True)
             self.reporterd.start()
         else:
             raise ValueError("Callback specified is not an instance of subclass of py7zr.callbacks.ExtractCallback class")
@@ -713,11 +717,17 @@ class SevenZipFile(contextlib.AbstractContextManager):
         except BaseException:
             # Do not leave the reporter running when extraction fails (e.g. a rejected symlink),
             # so that reset() and a retry start from a clean state.
-            if self.reporterd is not None:
-                self.q.put_nowait(None)
-                self.reporterd.join(1)
-                self.reporterd = None
+            self._stop_reporter()
             raise
+
+    def _stop_reporter(self, check: bool = False) -> None:
+        """Send the stop sentinel to the running reporter thread and wait for it (internal)."""
+        if self.reporterd is not None:
+            self.q.put_nowait(None)
+            self.reporterd.join(1)
+            if check and self.reporterd.is_alive():
+                raise InternalError("Progress report thread terminate error.")
+            self.reporterd = None
 
     def _extract_members(
         self,
@@ -1277,15 +1287,17 @@ class SevenZipFile(contextlib.AbstractContextManager):
             path, targets, recursive=recursive, callback=callback, writer_factory=factory, enable_symlink=enable_symlink
         )
 
-    def reporter(self, callback: ExtractCallback) -> None:
+    def reporter(self, callback: ExtractCallback, q: queue.Queue[Any] | None = None) -> None:
         """Forward progress events from the worker to *callback* (internal).
 
         Runs in a background thread started by :meth:`extract` and
         :meth:`extractall`; not intended to be called directly.
         """
+        if q is None:
+            q = self.q
         while True:
             try:
-                item: tuple[str, str, str] | None = self.q.get(timeout=1)
+                item: tuple[str, str, str] | None = q.get(timeout=1)
             except queue.Empty:
                 pass
             else:
@@ -1305,7 +1317,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     callback.report_warning(item[1])
                 else:
                     pass
-                self.q.task_done()
+                q.task_done()
 
     def writeall(
         self,
@@ -1455,12 +1467,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         called. Leaving a ``with`` block calls it automatically.
         """
         if "r" in self.mode:
-            if self.reporterd is not None:
-                self.q.put_nowait(None)
-                self.reporterd.join(1)
-                if self.reporterd.is_alive():
-                    raise InternalError("Progress report thread terminate error.")
-                self.reporterd = None
+            self._stop_reporter(check=True)
         else:  # "w" | "x" | "a" in self.mode
             self._write_flush()
 

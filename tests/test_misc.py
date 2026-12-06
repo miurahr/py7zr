@@ -298,3 +298,24 @@ def test_extract_rejected_symlink_stops_reporter(tmp_path):
                 archive.extract(path=tmp_path, targets=["scripts"], callback=_NullExtractCallback(), enable_symlink=False)
             assert archive.reporterd is None
             archive.reset()
+
+
+@pytest.mark.misc
+def test_stale_reporter_sentinel_not_consumed_after_reset(tmp_path):
+    class _RecordingCallback(_NullExtractCallback):
+        def __init__(self):
+            self.ended = []
+
+        def report_end(self, processing_file_path, wrote_bytes):
+            self.ended.append(processing_file_path)
+
+    with py7zr.SevenZipFile(testdata_path.joinpath("test_1.7z").open(mode="rb")) as archive:
+        archive.extractall(path=tmp_path.joinpath("first"))
+        # A stop sentinel left over by a reporter that did not consume it in time.
+        archive.q.put_nowait(None)
+        archive.reset()
+        callback = _RecordingCallback()
+        archive.extractall(path=tmp_path.joinpath("second"), callback=callback)
+        reporter = archive.reporterd
+    assert not reporter.is_alive()
+    assert len(callback.ended) > 0
