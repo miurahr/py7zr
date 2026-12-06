@@ -163,7 +163,6 @@ class HashIOFactory(WriterFactory):
 
 
 class BytesIOFactory(WriterFactory):
-
     def __init__(self, limit: int):
         self.limit = limit
         self.products: dict[str, Py7zBytesIO] = {}

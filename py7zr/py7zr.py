@@ -1388,7 +1388,14 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 )
             callback.report_start_preparation()
 
-    def _write(self, file: pathlib.Path | str, arcname: str | None, dereference: bool | None = None, *, callback: ArchiveCallback | None) -> None:
+    def _write(
+        self,
+        file: pathlib.Path | str,
+        arcname: str | None,
+        dereference: bool | None = None,
+        *,
+        callback: ArchiveCallback | None,
+    ) -> None:
         if not isinstance(file, str) and not isinstance(file, pathlib.Path):
             raise ValueError("Unsupported file type.")
         if arcname is None:
@@ -2029,9 +2036,7 @@ class Worker:
         self.header.main_streams.packinfo.packsizes.append(compressor.packsize)
         folder.unpacksizes = compressor.unpacksizes
 
-    def archive(
-        self, fp: IO[bytes], files, folder, dereference: bool, callback: ArchiveCallback | None = None
-    ) -> None:
+    def archive(self, fp: IO[bytes], files, folder, dereference: bool, callback: ArchiveCallback | None = None) -> None:
         """Run archive task for specified 7zip folder."""
         if self._archive_failed:
             raise RuntimeError("Cannot write to this archive because a previous write failed.")
