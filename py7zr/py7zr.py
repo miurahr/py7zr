@@ -538,7 +538,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         elif isinstance(file, io.IOBase):
             self._filePassed = True
             self.fp = file
-            self.filename = getattr(file, "name", None)
+            self.filename = getattr(file, "name", None)  # type: ignore
             self.mode = mode  # noqa
         else:
             raise TypeError(f"invalid file: {type(file)}")
@@ -704,14 +704,45 @@ class SevenZipFile(contextlib.AbstractContextManager):
         callback: ExtractCallback | None = None,
         recursive: bool | None = False,
         writer_factory: WriterFactory | None = None,
+        enable_symlink: bool = False,
     ) -> None:
         if callback is None:
             pass
         elif isinstance(callback, ExtractCallback):
-            self.reporterd = Thread(target=self.reporter, args=(callback,), daemon=True)
+            # Each reporter gets its own queue, so a stop sentinel left behind by an
+            # earlier reporter can never be consumed by this one.
+            self._stop_reporter()
+            self.q = queue.Queue()
+            self.reporterd = Thread(target=self.reporter, args=(callback, self.q), daemon=True)
             self.reporterd.start()
         else:
             raise ValueError("Callback specified is not an instance of subclass of py7zr.callbacks.ExtractCallback class")
+        try:
+            self._extract_members(path, targets, callback, recursive, writer_factory, enable_symlink)
+        except BaseException:
+            # Do not leave the reporter running when extraction fails (e.g. a rejected symlink),
+            # so that reset() and a retry start from a clean state.
+            self._stop_reporter()
+            raise
+
+    def _stop_reporter(self, check: bool = False) -> None:
+        """Send the stop sentinel to the running reporter thread and wait for it (internal)."""
+        if self.reporterd is not None:
+            self.q.put_nowait(None)
+            self.reporterd.join(1)
+            if check and self.reporterd.is_alive():
+                raise InternalError("Progress report thread terminate error.")
+            self.reporterd = None
+
+    def _extract_members(
+        self,
+        path: Any | None,
+        targets: Collection[str] | None,
+        callback: ExtractCallback | None,
+        recursive: bool | None,
+        writer_factory: WriterFactory | None,
+        enable_symlink: bool,
+    ) -> None:
         target_files: list[tuple[pathlib.Path, FileInfoDict]] = []
         target_dirs: list[pathlib.Path] = []
         if path is not None:
@@ -738,7 +769,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self.worker.register_filelike(f.id, None)
                     continue
             elif targets is not None and recursive is True:
-                if f.filename not in targets and not any([f.filename.startswith(target) for target in targets]):
+                if f.filename not in targets and not any(f.filename.startswith(target + "/") for target in targets):
                     self.worker.register_filelike(f.id, None)
                     continue
 
@@ -763,6 +794,14 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 else:
                     fname = outfilename.as_posix()
                     self.worker.register_filelike(f.id, MemIO(fname, writer_factory))
+            elif f.is_symlink or f.is_junction:
+                # Checked before is_directory: a junction also carries the directory attribute.
+                if enable_symlink:
+                    self.worker.register_filelike(f.id, outfilename)
+                else:
+                    # Archive has symlink or junction
+                    # this has security consequences.
+                    raise ValueError("Archive has symbolic link that is not explicitly enabled.")
             elif f.is_directory:
                 if not outfilename.exists():
                     target_dirs.append(outfilename)
@@ -771,8 +810,6 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     pass
             elif f.is_socket:
                 pass  # TODO: implement me.
-            elif f.is_symlink or f.is_junction:
-                self.worker.register_filelike(f.id, outfilename)
             else:
                 self.worker.register_filelike(f.id, outfilename)
                 target_files.append((outfilename, f.file_properties()))
@@ -879,7 +916,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         self.sig_header.calccrc(header_len, header_crc)
         self.sig_header.write(self.fp)
 
-    def _writeall(self, path, arcname, callback=None):
+    def _writeall(self, path, arcname, dereference: bool, callback=None) -> None:
         try:
             if (path.is_symlink() and not self.dereference) or path.is_file():
                 write_path = True
@@ -890,19 +927,19 @@ class SevenZipFile(contextlib.AbstractContextManager):
             else:
                 return  # pathlib ignores ELOOP and return False for is_*().
         except OSError as ose:
-            if self.dereference and ose.errno in [errno.ELOOP]:
+            if dereference and ose.errno in [errno.ELOOP]:
                 return  # ignore ELOOP here, this resulted to stop looped symlink reference.
-            elif self.dereference and sys.platform == "win32" and ose.errno in [errno.ENOENT]:
-                return  # ignore ENOENT which is happened when a case of ELOOP on windows.
+            elif dereference and sys.platform == "win32" and ose.errno in [errno.ENOENT]:
+                return  # ignore ENOENT which is happened when a case of ELOOP on Windows.
             else:
                 raise
         # Only traversal errors above may indicate a symlink loop. In particular,
         # an OSError from a callback or from writing the archive must propagate.
         if write_path:
-            self._write(path, arcname, callback)
+            self._write(path, arcname, dereference, callback)
         for nm in children:
             arc = os.path.join(arcname, nm) if arcname is not None else None
-            self._writeall(path.joinpath(nm), arc, callback)
+            self._writeall(path.joinpath(nm), arc, dereference, callback)
 
     class ParseStatus:
         def __init__(self, src_pos=0):
@@ -1189,6 +1226,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         *,
         callback: ExtractCallback | None = None,
         factory: WriterFactory | None = None,
+        enable_symlink: bool = True,
     ) -> None:
         """Extract all members from the archive.
 
@@ -1211,7 +1249,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :raises DecompressionBombError: If the extracted size exceeds
             ``max_extract_size``.
         """
-        self._extract(path=path, callback=callback, writer_factory=factory)
+        self._extract(path=path, callback=callback, writer_factory=factory, enable_symlink=enable_symlink)
 
     def extract(
         self,
@@ -1221,6 +1259,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         *,
         callback: ExtractCallback | None = None,
         factory: WriterFactory | None = None,
+        enable_symlink: bool = True,
     ) -> None:
         """Extract selected members from the archive.
 
@@ -1233,9 +1272,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :param targets: A collection (list or set) of member names to extract,
             or ``None`` to extract everything. Trailing slashes are ignored.
             For a single member pass ``["name"]``, not a bare string.
-        :param recursive: When ``True``, also extract every member whose name
-            starts with one of the *targets*, so a directory name selects its
-            whole subtree.
+        :param recursive: When ``True``, also extract descendants of the
+            *targets*, so a directory name selects its whole subtree.
         :param callback: An optional
             :class:`py7zr.callbacks.ExtractCallback` instance that receives
             progress reports.
@@ -1249,17 +1287,21 @@ class SevenZipFile(contextlib.AbstractContextManager):
         # This also matches the behavior of TarFile
         if targets is not None:
             targets = [remove_trailing_slash(target) for target in targets]
-        self._extract(path, targets, recursive=recursive, callback=callback, writer_factory=factory)
+        self._extract(
+            path, targets, recursive=recursive, callback=callback, writer_factory=factory, enable_symlink=enable_symlink
+        )
 
-    def reporter(self, callback: ExtractCallback) -> None:
+    def reporter(self, callback: ExtractCallback, q: queue.Queue[Any] | None = None) -> None:
         """Forward progress events from the worker to *callback* (internal).
 
         Runs in a background thread started by :meth:`extract` and
         :meth:`extractall`; not intended to be called directly.
         """
+        if q is None:
+            q = self.q
         while True:
             try:
-                item: tuple[str, str, str] | None = self.q.get(timeout=1)
+                item: tuple[str, str, str] | None = q.get(timeout=1)
             except queue.Empty:
                 pass
             else:
@@ -1279,13 +1321,14 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     callback.report_warning(item[1])
                 else:
                     pass
-                self.q.task_done()
+                q.task_done()
 
     def writeall(
         self,
         path: pathlib.Path | str,
         arcname: str | None = None,
         *,
+        dereference: bool | None = None,
         callback: ArchiveCallback | None = None,
     ) -> None:
         """Add a file or a whole directory tree to the archive.
@@ -1301,9 +1344,11 @@ class SevenZipFile(contextlib.AbstractContextManager):
             path = pathlib.Path(path)
         if not path.exists():
             raise ValueError("specified path does not exist.")
+        if dereference is None:
+            dereference = self.dereference
         if path.is_dir() or path.is_file():
             self._prepare_archive_callback(callback)
-            self._writeall(path, arcname, callback)
+            self._writeall(path, arcname, dereference, callback)
             if callback is not None:
                 callback.report_postprocess()
         else:
@@ -1314,6 +1359,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         file: pathlib.Path | str,
         arcname: str | None = None,
         *,
+        dereference: bool | None = None,
         callback: ArchiveCallback | None = None,
     ) -> None:
         """Add a single file to the archive.
@@ -1354,11 +1400,13 @@ class SevenZipFile(contextlib.AbstractContextManager):
         else:
             path = file
         folder = self.header.initialize()
-        file_info = self._make_file_info(path, arcname, self.dereference)
+        if dereference is None:
+            dereference = self.dereference
+        file_info = self._make_file_info(path, arcname, dereference)
         self.header.files_info.files.append(file_info)
         self.header.files_info.emptyfiles.append(file_info["emptystream"])
         self.files.append(file_info)
-        self.worker.archive(self.fp, self.files, folder, dereference=self.dereference, callback=callback)
+        self.worker.archive(self.fp, self.files, folder, dereference=dereference, callback=callback)
 
     def writef(self, bio: IO[Any], arcname: str, *, callback: ArchiveCallback | None = None) -> None:
         """Add the contents of a binary file object to the archive.
@@ -1401,12 +1449,18 @@ class SevenZipFile(contextlib.AbstractContextManager):
             size = max(0, size - bio.seek(0, os.SEEK_CUR))
         else:
             raise ValueError("Wrong argument passed for argument bio.")
-        folder = self.header.initialize()
-        file_info = self._make_file_info_from_name(bio, size, arcname)
-        self.header.files_info.files.append(file_info)
-        self.header.files_info.emptyfiles.append(file_info["emptystream"])
-        self.files.append(file_info)
-        self.worker.archive(self.fp, self.files, folder, dereference=False, callback=callback)
+        if size >= 0:
+            folder = self.header.initialize()
+            file_info = self._make_file_info_from_name(bio, size, arcname)
+            self.header.files_info.files.append(file_info)
+            self.header.files_info.emptyfiles.append(file_info["emptystream"])
+            self.files.append(file_info)
+            self.worker.archive(self.fp, self.files, folder, dereference=False, callback=callback)
+        else:
+            file_info = self._make_file_info_from_name(bio, size, arcname)
+            self.header.files_info.files.append(file_info)
+            self.header.files_info.emptyfiles.append(file_info["emptystream"])
+            self.files.append(file_info)
 
     def writestr(
         self,
@@ -1460,12 +1514,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 self._var_release()
             return
         if "r" in self.mode:
-            if self.reporterd is not None:
-                self.q.put_nowait(None)
-                self.reporterd.join(1)
-                if self.reporterd.is_alive():
-                    raise InternalError("Progress report thread terminate error.")
-                self.reporterd = None
+            self._stop_reporter(check=True)
         else:  # "w" | "x" | "a" in self.mode
             self._write_flush()
 
@@ -1788,13 +1837,17 @@ class Worker:
                     if f.is_junction and not isinstance(fileish, MemIO) and sys.platform == "win32":
                         with io.BytesIO() as ofp:
                             self.decompress(fp, f.folder, ofp, f.uncompressed, f.compressed, src_end, q)
+                            ofp.seek(0)
                             dst: str = ofp.read().decode("utf-8")
-                            if is_path_valid(fileish.parent.joinpath(dst), path):
+                            junction_target = fileish.parent.joinpath(dst)
+                            if is_path_valid(junction_target, path):
                                 # fileish.unlink(missing_ok=True) > py3.7
                                 if fileish.exists():
                                     fileish.unlink()
                                 if sys.platform == "win32":  # hint for mypy
-                                    _winapi.CreateJunction(str(fileish), dst)  # noqa
+                                    # CreateJunction(src_path, dst_path): src is the existing target,
+                                    # dst is the junction to create.
+                                    _winapi.CreateJunction(str(junction_target), str(fileish))  # noqa
                             else:
                                 raise Bad7zFile("Junction point out of target directory.")
                     elif f.is_symlink and not isinstance(fileish, MemIO):
@@ -1954,7 +2007,10 @@ class Worker:
         compressor = folder.get_compressor()
         if callback is not None:
             callback.report_start(f.filename, str(f.uncompressed))
-        insize, foutsize, crc = compressor.compress(f.data(), fp, callback=callback)
+        fd: BinaryIO | None = f.data()
+        if fd is None:
+            return 0, 0
+        insize, foutsize, crc = compressor.compress(fd, fp, callback=callback)
         return self._after_write(insize, foutsize, crc)
 
     def flush_archive(self, fp, folder):
@@ -1974,7 +2030,7 @@ class Worker:
         folder.unpacksizes = compressor.unpacksizes
 
     def archive(
-        self, fp: IO[bytes], files, folder, dereference: bool = False, callback: ArchiveCallback | None = None
+        self, fp: IO[bytes], files, folder, dereference: bool, callback: ArchiveCallback | None = None
     ) -> None:
         """Run archive task for specified 7zip folder."""
         if self._archive_failed:

@@ -14,6 +14,11 @@ Added
 - Add optional ``ArchiveCallback`` progress reporting to ``write``, ``writeall``,
   ``writef`` and ``writestr``, including incremental input-byte updates. (#512)
 
+Fixed
+-----
+- Recursive extraction selects only the requested paths and their descendants,
+  excluding sibling paths that share the same name prefix.
+
 Changed
 -------
 - Switch the 7zAES crypto dependency from ``pycryptodomex`` (``Cryptodome``

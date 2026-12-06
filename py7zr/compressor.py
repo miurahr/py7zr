@@ -590,6 +590,10 @@ class LZMA1Decompressor(ISevenZipDecompressor):
     def decompress(self, data: bytes | bytearray | memoryview, max_length: int = -1) -> bytes:
         return self._decompressor.decompress(data, max_length)
 
+    @property
+    def needs_input(self) -> bool:
+        return self._decompressor.needs_input
+
 
 class SevenZipDecompressor:
     """Main decompressor object which is properly configured and bind to each 7zip folder.
@@ -697,6 +701,9 @@ class SevenZipDecompressor:
         #  size to consume for target file is smaller one from
         #    rest_size - unused_s
         #    block_size - unused_s
+        #  with a single decoder, skip the read while it still holds unconsumed input
+        if len(self.chain) == 1 and not getattr(self.chain[0], "needs_input", True):
+            return b""
         rest_size = self.input_size - self.consumed
         unused_s = len(self._unused)
         read_size = min(rest_size - unused_s, self.block_size - unused_s)
@@ -726,6 +733,11 @@ class SevenZipDecompressor:
                     self._unused = bytearray()
                 else:
                     tmp = self._decompress(data, max_length)
+                if not tmp and not data:
+                    # The decoder had no buffered output left, so read packed data now.
+                    data = self._read_data(fp)
+                    if data:
+                        tmp = self._decompress(data, max_length)
                 if current_buf_len + len(tmp) <= max_length:
                     res = self._buf[self._pos :] + tmp
                     self._buf = bytearray()
@@ -734,6 +746,9 @@ class SevenZipDecompressor:
                     res = self._buf[self._pos :] + tmp[: max_length - current_buf_len]
                     self._buf = bytearray(tmp[max_length - current_buf_len :])
                     self._pos = 0
+        if len(self.chain) == 1 and self._unpacked[0] >= self._unpacksizes[0] and self._pos >= len(self._buf):
+            # all output is delivered, so read the rest of the packed input
+            self.consumed += len(fp.read(min(self.input_size - self.consumed, self.block_size)))
         self.digest = calculate_crc32(res, self.digest)
         return res
 
@@ -757,7 +772,11 @@ class SevenZipDecompressor:
             if filter_id == FILTER_LZMA:
                 lzma1 = True
             if properties is not None:
-                filters[:0] = [lzma._decode_filter_properties(filter_id, properties)]  # type: ignore
+                decoded = lzma._decode_filter_properties(filter_id, properties)  # type: ignore
+                if filter_id == FILTER_LZMA2 and 0 < unpacksize < decoded["dict_size"]:
+                    # Match distances cannot exceed the total unpacked size.
+                    decoded["dict_size"] = max(4096, unpacksize)
+                filters[:0] = [decoded]
             else:
                 filters[:0] = [{"id": filter_id}]
         if lzma1:
