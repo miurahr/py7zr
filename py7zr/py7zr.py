@@ -1793,12 +1793,15 @@ class Worker:
                             self.decompress(fp, f.folder, ofp, f.uncompressed, f.compressed, src_end, q)
                             ofp.seek(0)
                             dst: str = ofp.read().decode("utf-8")
-                            if is_path_valid(fileish.parent.joinpath(dst), path):
+                            junction_target = fileish.parent.joinpath(dst)
+                            if is_path_valid(junction_target, path):
                                 # fileish.unlink(missing_ok=True) > py3.7
                                 if fileish.exists():
                                     fileish.unlink()
                                 if sys.platform == "win32":  # hint for mypy
-                                    _winapi.CreateJunction(str(fileish), dst)  # noqa
+                                    # CreateJunction(src_path, dst_path): src is the existing target,
+                                    # dst is the junction to create.
+                                    _winapi.CreateJunction(str(junction_target), str(fileish))  # noqa
                             else:
                                 raise Bad7zFile("Junction point out of target directory.")
                     elif f.is_symlink and not isinstance(fileish, MemIO):
