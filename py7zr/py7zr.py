@@ -918,7 +918,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
 
     def _writeall(self, path, arcname, dereference: bool, callback=None) -> None:
         try:
-            if (path.is_symlink() and not self.dereference) or path.is_file():
+            if (path.is_symlink() and not dereference) or path.is_file():
                 write_path = True
                 children = []
             elif path.is_dir():
@@ -1327,8 +1327,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         self,
         path: pathlib.Path | str,
         arcname: str | None = None,
-        *,
         dereference: bool | None = None,
+        *,
         callback: ArchiveCallback | None = None,
     ) -> None:
         """Add a file or a whole directory tree to the archive.
@@ -1388,7 +1388,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 )
             callback.report_start_preparation()
 
-    def _write(self, file: pathlib.Path | str, arcname: str | None, callback: ArchiveCallback | None) -> None:
+    def _write(self, file: pathlib.Path | str, arcname: str | None, dereference: bool | None = None, *, callback: ArchiveCallback | None) -> None:
         if not isinstance(file, str) and not isinstance(file, pathlib.Path):
             raise ValueError("Unsupported file type.")
         if arcname is None:
