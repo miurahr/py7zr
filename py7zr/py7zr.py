@@ -708,6 +708,26 @@ class SevenZipFile(contextlib.AbstractContextManager):
             self.reporterd.start()
         else:
             raise ValueError("Callback specified is not an instance of subclass of py7zr.callbacks.ExtractCallback class")
+        try:
+            self._extract_members(path, targets, callback, recursive, writer_factory, enable_symlink)
+        except BaseException:
+            # Do not leave the reporter running when extraction fails (e.g. a rejected symlink),
+            # so that reset() and a retry start from a clean state.
+            if self.reporterd is not None:
+                self.q.put_nowait(None)
+                self.reporterd.join(1)
+                self.reporterd = None
+            raise
+
+    def _extract_members(
+        self,
+        path: Any | None,
+        targets: Collection[str] | None,
+        callback: ExtractCallback | None,
+        recursive: bool | None,
+        writer_factory: WriterFactory | None,
+        enable_symlink: bool,
+    ) -> None:
         target_files: list[tuple[pathlib.Path, FileInfoDict]] = []
         target_dirs: list[pathlib.Path] = []
         if path is not None:
@@ -884,12 +904,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
     def _writeall(self, path, arcname, dereference: bool) -> None:
         try:
             if path.is_symlink() and not dereference:
-                self.write(path, arcname)
+                self.write(path, arcname, dereference=dereference)
             elif path.is_file():
-                self.write(path, arcname)
+                self.write(path, arcname, dereference=dereference)
             elif path.is_dir():
                 if not path.samefile("."):
-                    self.write(path, arcname)
+                    self.write(path, arcname, dereference=dereference)
                 for nm in sorted(os.listdir(str(path))):
                     arc = os.path.join(arcname, nm) if arcname is not None else None
                     self._writeall(path.joinpath(nm), arc, dereference)
