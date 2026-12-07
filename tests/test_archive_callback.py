@@ -234,6 +234,27 @@ def test_archive_callback_rejects_invalid_before_writing(tmp_path, method, callb
         assert archive.getnames() == []
 
 
+@pytest.mark.parametrize(
+    "method, args",
+    [
+        ("write", ("source", "source", False)),
+        ("write", ("source", "source", False, RecordingCallback())),
+        ("writeall", ("source", "source", False)),
+        ("writeall", ("source", "source", False, RecordingCallback())),
+        ("writef", (io.BytesIO(b"payload"), "source", RecordingCallback())),
+        ("writestr", (b"payload", "source", RecordingCallback())),
+    ],
+)
+def test_write_options_are_keyword_only(tmp_path, monkeypatch, method, args):
+    # dereference and callback must not be accepted positionally.
+    monkeypatch.chdir(tmp_path)
+    tmp_path.joinpath("source").write_bytes(b"payload")
+    with py7zr.SevenZipFile(io.BytesIO(), "w") as archive:
+        with pytest.raises(TypeError):
+            getattr(archive, method)(*args)
+        assert archive.getnames() == []
+
+
 @pytest.mark.parametrize("stage", ["preparation", "start", "update", "end", "postprocess"])
 @pytest.mark.parametrize("error_number", [errno.ELOOP, errno.ENOENT])
 def test_archive_callback_error_propagates_from_recursive_write(tmp_path, stage, error_number):

@@ -916,7 +916,13 @@ class SevenZipFile(contextlib.AbstractContextManager):
         self.sig_header.calccrc(header_len, header_crc)
         self.sig_header.write(self.fp)
 
-    def _writeall(self, path, arcname, dereference: bool, callback=None) -> None:
+    def _writeall(
+        self,
+        path: pathlib.Path,
+        arcname: str | None,
+        dereference: bool,
+        callback: ArchiveCallback | None = None,
+    ) -> None:
         try:
             if (path.is_symlink() and not dereference) or path.is_file():
                 write_path = True
@@ -1327,8 +1333,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         self,
         path: pathlib.Path | str,
         arcname: str | None = None,
-        dereference: bool | None = None,
         *,
+        dereference: bool | None = None,
         callback: ArchiveCallback | None = None,
     ) -> None:
         """Add a file or a whole directory tree to the archive.
@@ -1337,6 +1343,13 @@ class SevenZipFile(contextlib.AbstractContextManager):
             recursively.
         :param arcname: The name to store *path* under in the archive.
             Defaults to *path* with any leading slash or drive letter removed.
+        :param dereference: Keyword-only. When ``True``, follow symbolic links
+            and store the files they point to; when ``False``, store the links
+            themselves. ``None`` (the default) uses the ``dereference`` value
+            given to :class:`SevenZipFile`.
+        :param callback: Keyword-only. An optional
+            :class:`py7zr.callbacks.ArchiveCallback` instance that receives
+            progress reports. See :ref:`archive-progress`.
         :raises ValueError: If *path* does not exist or is neither a file nor
             a directory.
         """
@@ -1370,11 +1383,18 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :param file: A file on disk.
         :param arcname: The name to store *file* under in the archive.
             Defaults to *file* with any leading slash or drive letter removed.
+        :param dereference: Keyword-only. When ``True``, follow a symbolic link
+            and store the file it points to; when ``False``, store the link
+            itself. ``None`` (the default) uses the ``dereference`` value
+            given to :class:`SevenZipFile`.
+        :param callback: Keyword-only. An optional
+            :class:`py7zr.callbacks.ArchiveCallback` instance that receives
+            progress reports. See :ref:`archive-progress`.
         :raises ValueError: If *file* is not a ``str`` or
             :class:`pathlib.Path`.
         """
         self._prepare_archive_callback(callback)
-        self._write(file, arcname, callback)
+        self._write(file, arcname, dereference, callback)
         if callback is not None:
             callback.report_postprocess()
 
@@ -1393,8 +1413,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         file: pathlib.Path | str,
         arcname: str | None,
         dereference: bool | None = None,
-        *,
-        callback: ArchiveCallback | None,
+        callback: ArchiveCallback | None = None,
     ) -> None:
         if not isinstance(file, str) and not isinstance(file, pathlib.Path):
             raise ValueError("Unsupported file type.")
@@ -1421,6 +1440,9 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :param bio: A binary file object, such as :class:`io.BytesIO` or a
             file opened in ``'rb'`` mode.
         :param arcname: The member name to store the data under.
+        :param callback: Keyword-only. An optional
+            :class:`py7zr.callbacks.ArchiveCallback` instance that receives
+            progress reports. See :ref:`archive-progress`.
         :raises ValueError: If *arcname* is unsafe (absolute, or escaping the
             archive root with ``..``), or *bio* is a text-mode or unsupported
             object.
@@ -1480,6 +1502,9 @@ class SevenZipFile(contextlib.AbstractContextManager):
 
         :param data: The member contents. A ``str`` is encoded as UTF-8.
         :param arcname: The member name to store the data under.
+        :param callback: Keyword-only. An optional
+            :class:`py7zr.callbacks.ArchiveCallback` instance that receives
+            progress reports. See :ref:`archive-progress`.
         :raises ValueError: If *arcname* is unsafe or *data* has an
             unsupported type.
         """

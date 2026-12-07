@@ -200,6 +200,15 @@ Here is a simple example to make 7-zip archive.
     with py7zr.SevenZipFile("Archive.7z", 'w') as archive:
         archive.writeall("target/")
 
+Symbolic links are stored as links by default. Pass ``dereference=True`` to
+``SevenZipFile``, or to a single ``write`` or ``writeall`` call, to store the
+files they point to instead. Like *callback*, *dereference* is keyword-only:
+
+.. code-block:: python
+
+    with py7zr.SevenZipFile("Archive.7z", 'w') as archive:
+        archive.writeall("target/", "target", dereference=True)
+
 
 Display compression progress
 ----------------------------

@@ -13,6 +13,9 @@ Added
 -----
 - Add optional ``ArchiveCallback`` progress reporting to ``write``, ``writeall``,
   ``writef`` and ``writestr``, including incremental input-byte updates. (#512)
+  The *callback* argument is keyword-only.
+- Add keyword-only *dereference* argument to ``write`` and ``writeall``,
+  overriding the ``SevenZipFile`` *dereference* setting for that call.
 
 Fixed
 -----
