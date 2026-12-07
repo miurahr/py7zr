@@ -1361,7 +1361,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             dereference = self.dereference
         if path.is_dir() or path.is_file():
             self._prepare_archive_callback(callback)
-            self._writeall(path, arcname, dereference, callback)
+            self._writeall(path, arcname, dereference=dereference, callback=callback)
             if callback is not None:
                 callback.report_postprocess()
         else:
@@ -1394,7 +1394,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             :class:`pathlib.Path`.
         """
         self._prepare_archive_callback(callback)
-        self._write(file, arcname, dereference, callback)
+        self._write(file, arcname, dereference=dereference, callback=callback)
         if callback is not None:
             callback.report_postprocess()
 
