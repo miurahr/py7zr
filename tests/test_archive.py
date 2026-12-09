@@ -648,6 +648,24 @@ def test_compress_files_deref_writeall_override(tmp_path):
         assert not any(f.is_symlink for f in reader.list())
 
 
+@pytest.mark.files
+@pytest.mark.skipif(
+    sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
+    reason="Administrator rights is required to make symlink on windows",
+)
+@pytest.mark.parametrize("default, override", [(False, True), (True, False)])
+def test_compress_file_deref_write_override(tmp_path, default, override):
+    # write(dereference=...) must override the constructor default.
+    tmp_path.joinpath("target.txt").write_bytes(b"target data")
+    link = tmp_path.joinpath("link")
+    link.symlink_to("target.txt")
+    target = tmp_path.joinpath("target.7z")
+    with py7zr.SevenZipFile(target, "w", dereference=default) as archive:
+        archive.write(link, "link", dereference=override)
+    with py7zr.SevenZipFile(target, "r") as reader:
+        assert reader.getinfo("link").is_symlink is not override
+
+
 @pytest.mark.basic
 def test_compress_lzma2_bcj(tmp_path):
     my_filters = [{"id": py7zr.FILTER_X86}, {"id": py7zr.FILTER_LZMA2, "preset": 7}]
