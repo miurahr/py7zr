@@ -6,6 +6,7 @@ import re
 import shutil
 from io import BytesIO
 
+import multivolumefile
 import pytest
 
 import py7zr
@@ -468,3 +469,43 @@ def test_extract_invalid_targets_message(tmp_path, targets, use_factory):
         assert factory.get("test1.txt").read() == expected
     else:
         assert tmp_path.joinpath("test1.txt").read_bytes() == expected
+
+
+@pytest.mark.api
+def test_basic_append_mode_on_empty_file(tmp_path):
+    target = tmp_path.joinpath("test_empty_file.7z")
+    target.touch()
+    with py7zr.SevenZipFile(target, mode="a") as archive:
+        archive.writestr("hello", "x.txt")
+    with py7zr.SevenZipFile(target, mode="r") as archive:
+        assert archive.getnames() == ["x.txt"]
+
+
+@pytest.mark.api
+@pytest.mark.parametrize("size", [10, 15000])
+def test_basic_append_mode_on_non_7z_file(tmp_path, size):
+    target = tmp_path.joinpath("notes.txt")
+    data = (b"important data\n" * 1000)[:size]
+    target.write_bytes(data)
+    with pytest.raises(py7zr.Bad7zFile):
+        py7zr.SevenZipFile(target, mode="a")
+    assert target.read_bytes() == data
+
+
+@pytest.mark.api
+def test_basic_append_mode_on_non_7z_bytesio():
+    data = b"important data\n" * 100
+    bio = BytesIO(data)
+    with pytest.raises(py7zr.Bad7zFile):
+        py7zr.SevenZipFile(bio, mode="a")
+    assert bio.getvalue() == data
+
+
+@pytest.mark.api
+def test_basic_append_mode_on_new_multivolume(tmp_path):
+    with multivolumefile.open(tmp_path.joinpath("target.7z"), mode="wb", volume=10240) as volume:
+        with py7zr.SevenZipFile(volume, mode="a") as archive:
+            archive.writestr("hello", "x.txt")
+    with multivolumefile.open(tmp_path.joinpath("target.7z"), mode="rb") as volume:
+        with py7zr.SevenZipFile(volume, mode="r") as archive:
+            assert archive.getnames() == ["x.txt"]

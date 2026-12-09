@@ -559,7 +559,10 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self._real_get_contents(password)
                     self._prepare_append(filters, password)
                 except Bad7zFile:
-                    # Not an existing 7zip file, write instead
+                    # Only an empty file (or a missing one, which was created empty above)
+                    # becomes a new archive. Writing over any other file would destroy it.
+                    if not self._is_empty_file():
+                        raise
                     self._prepare_write(filters, password)
             else:
                 raise ValueError("Mode must be 'r', 'w', 'x', or 'a'")  # never come here
@@ -580,6 +583,16 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 self.close()
         else:
             self.close()
+
+    def _is_empty_file(self) -> bool:
+        """True when self.fp holds no data. A write-only handle (e.g. a new MultiVolume) counts as empty."""
+        try:
+            self.fp.seek(0)
+            empty = self.fp.read(1) == b""
+            self.fp.seek(0)
+        except OSError:
+            return True
+        return empty
 
     def _fpclose(self) -> None:
         if not self._filePassed:
