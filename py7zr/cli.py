@@ -392,7 +392,7 @@ class Cli:
         if m is not None:
             num = m.group(1)
             unit = m.group(2)
-            return int(num) if unit is None else int(num) * self.dunits[unit]
+            return int(num) if not unit else int(num) * self.dunits[unit]
         else:
             return -1
 

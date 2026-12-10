@@ -541,3 +541,12 @@ The archive is encrypted but password is not given. FAILED.
     cli.run(["t", arcfile])
     out, err = capsys.readouterr()
     assert out == expected
+
+
+@pytest.mark.cli
+def test_cli_create_volume_size_without_unit(tmp_path):
+    source = tmp_path / "src.txt"
+    source.write_bytes(b"x" * 3000)
+    target = tmp_path / "target.7z"
+    assert py7zr.cli.Cli().run(["c", str(target), str(source), "-v", "1000"]) == 0
+    assert sorted(p.name for p in tmp_path.glob("target.7z.*")) == ["target.7z.0001"]
