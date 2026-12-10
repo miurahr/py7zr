@@ -22,7 +22,9 @@ Fixed
 - ``SevenZipFile(path, "a")`` raises ``Bad7zFile`` for an existing, non-empty file
   that is not a 7z archive, instead of writing a new archive over its beginning.
   A missing or empty file still becomes a new archive. A 7z file whose header
-  cannot be read also raises now, instead of being overwritten. (#780)
+  cannot be read also raises now, instead of being overwritten. An existing file
+  that cannot be opened for reading raises its ``OSError`` instead of being
+  truncated. (#780)
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
 

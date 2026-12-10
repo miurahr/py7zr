@@ -523,7 +523,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
             while True:
                 try:
                     self.fp = open(file, filemode)
-                except OSError:
+                except OSError as e:
+                    # Append mode creates the file only when it is missing. Any other error
+                    # (e.g. a file that is not readable) must not fall back to "w+b"/"wb",
+                    # which would truncate the existing file.
+                    if mode == "a" and filemode == "r+b" and not isinstance(e, FileNotFoundError):
+                        raise
                     if filemode in modeDict:
                         filemode = modeDict[filemode]
                         continue

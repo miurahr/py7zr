@@ -4,6 +4,7 @@ import os
 import pathlib
 import re
 import shutil
+import sys
 from io import BytesIO
 
 import multivolumefile
@@ -509,3 +510,20 @@ def test_basic_append_mode_on_new_multivolume(tmp_path):
     with multivolumefile.open(tmp_path.joinpath("target.7z"), mode="rb") as volume:
         with py7zr.SevenZipFile(volume, mode="r") as archive:
             assert archive.getnames() == ["x.txt"]
+
+
+@pytest.mark.api
+@pytest.mark.skipif(
+    sys.platform.startswith("win") or os.geteuid() == 0, reason="needs POSIX permissions that apply to the user"
+)
+def test_basic_append_mode_on_write_only_file(tmp_path):
+    target = tmp_path.joinpath("notes.txt")
+    data = b"important data\n" * 100
+    target.write_bytes(data)
+    target.chmod(0o200)
+    try:
+        with pytest.raises(PermissionError):
+            py7zr.SevenZipFile(target, mode="a")
+    finally:
+        target.chmod(0o600)
+    assert target.read_bytes() == data
