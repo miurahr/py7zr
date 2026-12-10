@@ -292,7 +292,9 @@ class Cli:
             file.write("Solid = {}\n".format("+"))
         else:
             file.write("Solid = {}\n".format("-"))
-        file.write(f"Blocks = {len(archive.header.main_streams.unpackinfo.folders)}\n")
+        main_streams = archive.header.main_streams
+        blocks = len(main_streams.unpackinfo.folders) if main_streams is not None else 0
+        file.write(f"Blocks = {blocks}\n")
 
     def run_test(self, args):
         target = args.arcfile

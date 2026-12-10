@@ -1256,3 +1256,8 @@ def test_empty_stream(tmp_path):
     assert archive.header.files_info.files[0]["uncompressed"] == 0
     archive.close()
     p7zip_test(tmp_path / "test.7z")
+
+
+def test_test_archive_without_packed_streams():
+    with py7zr.SevenZipFile(os.path.join(testdata_path, "empty.7z"), "r") as archive:
+        assert archive.test() is None
