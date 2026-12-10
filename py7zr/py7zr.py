@@ -523,7 +523,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
             while True:
                 try:
                     self.fp = open(file, filemode)
-                except OSError:
+                except OSError as e:
+                    # Append mode creates the file only when it is missing. Any other error
+                    # (e.g. a file that is not readable) must not fall back to "w+b"/"wb",
+                    # which would truncate the existing file.
+                    if mode == "a" and filemode == "r+b" and not isinstance(e, FileNotFoundError):
+                        raise
                     if filemode in modeDict:
                         filemode = modeDict[filemode]
                         continue
@@ -559,7 +564,10 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self._real_get_contents(password)
                     self._prepare_append(filters, password)
                 except Bad7zFile:
-                    # Not an existing 7zip file, write instead
+                    # Only an empty file (or a missing one, which was created empty above)
+                    # becomes a new archive. Writing over any other file would destroy it.
+                    if not self._is_empty_file():
+                        raise
                     self._prepare_write(filters, password)
             else:
                 raise ValueError("Mode must be 'r', 'w', 'x', or 'a'")  # never come here
@@ -580,6 +588,19 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 self.close()
         else:
             self.close()
+
+    def _is_empty_file(self) -> bool:
+        """True when self.fp holds no data. A write-only handle (e.g. a new MultiVolume) counts as empty.
+
+        Any other error is raised: an existing file must never be treated as empty and overwritten.
+        """
+        self.fp.seek(0)
+        try:
+            empty = self.fp.read(1) == b""
+        except io.UnsupportedOperation:
+            return True
+        self.fp.seek(0)
+        return empty
 
     def _fpclose(self) -> None:
         if not self._filePassed:
