@@ -550,3 +550,16 @@ def test_cli_create_volume_size_without_unit(tmp_path):
     target = tmp_path / "target.7z"
     assert py7zr.cli.Cli().run(["c", str(target), str(source), "-v", "1000"]) == 0
     assert sorted(p.name for p in tmp_path.glob("target.7z.*")) == ["target.7z.0001"]
+
+
+@pytest.mark.cli
+@pytest.mark.parametrize("size", ["0", "0k"])
+def test_cli_create_volume_size_zero_is_invalid(tmp_path, capsys, size):
+    source = tmp_path / "src.txt"
+    source.write_bytes(b"x" * 3000)
+    target = tmp_path / "target.7z"
+    with pytest.raises(SystemExit):
+        py7zr.cli.Cli().run(["c", str(target), str(source), "-v", size])
+    _, err = capsys.readouterr()
+    assert "Error: Specified volume size is invalid.\n" in err
+    assert not list(tmp_path.glob("target.7z*"))

@@ -383,7 +383,7 @@ class Cli:
 
     def _check_volumesize_valid(self, size: str) -> bool:
         if self.unit_pattern.match(size):
-            return True
+            return self._volumesize_unitconv(size) > 0
         else:
             return False
 
