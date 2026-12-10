@@ -383,7 +383,7 @@ class Cli:
 
     def _check_volumesize_valid(self, size: str) -> bool:
         if self.unit_pattern.match(size):
-            return True
+            return self._volumesize_unitconv(size) > 0
         else:
             return False
 
@@ -392,7 +392,7 @@ class Cli:
         if m is not None:
             num = m.group(1)
             unit = m.group(2)
-            return int(num) if unit is None else int(num) * self.dunits[unit]
+            return int(num) if not unit else int(num) * self.dunits[unit]
         else:
             return -1
 

@@ -21,6 +21,8 @@ Fixed
 -----
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- Accept a volume size without a unit suffix in the ``c`` command ``-v`` option,
+  such as ``-v 1000``.
 
 Changed
 -------
