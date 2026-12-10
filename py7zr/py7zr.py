@@ -590,13 +590,16 @@ class SevenZipFile(contextlib.AbstractContextManager):
             self.close()
 
     def _is_empty_file(self) -> bool:
-        """True when self.fp holds no data. A write-only handle (e.g. a new MultiVolume) counts as empty."""
+        """True when self.fp holds no data. A write-only handle (e.g. a new MultiVolume) counts as empty.
+
+        Any other error is raised: an existing file must never be treated as empty and overwritten.
+        """
+        self.fp.seek(0)
         try:
-            self.fp.seek(0)
             empty = self.fp.read(1) == b""
-            self.fp.seek(0)
-        except OSError:
+        except io.UnsupportedOperation:
             return True
+        self.fp.seek(0)
         return empty
 
     def _fpclose(self) -> None:

@@ -1,4 +1,5 @@
 import base64
+import errno
 import lzma
 import os
 import pathlib
@@ -527,3 +528,18 @@ def test_basic_append_mode_on_write_only_file(tmp_path):
     finally:
         target.chmod(0o600)
     assert target.read_bytes() == data
+
+
+@pytest.mark.api
+def test_basic_append_mode_raises_read_error_on_probe():
+    class FailingProbe(BytesIO):
+        def read(self, size=-1):
+            if size == 1:
+                raise OSError(errno.EIO, "I/O error")
+            return super().read(size)
+
+    data = b"important data\n" * 100
+    bio = FailingProbe(data)
+    with pytest.raises(OSError):
+        py7zr.SevenZipFile(bio, mode="a")
+    assert bio.getvalue() == data

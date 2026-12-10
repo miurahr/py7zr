@@ -24,7 +24,8 @@ Fixed
   A missing or empty file still becomes a new archive. A 7z file whose header
   cannot be read also raises now, instead of being overwritten. An existing file
   that cannot be opened for reading raises its ``OSError`` instead of being
-  truncated. (#780)
+  truncated, and a read error while checking whether the file is empty is
+  raised as well. (#780)
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
 
