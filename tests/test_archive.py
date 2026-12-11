@@ -1089,6 +1089,24 @@ def test_append_files_2(tmp_path):
 
 
 @pytest.mark.files
+def test_append_only_empty_directory(tmp_path):
+    directory = tmp_path / "empty"
+    directory.mkdir()
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"existing contents", "existing.txt")
+    with py7zr.SevenZipFile(target, "a") as archive:
+        archive.writeall(directory, directory.name)
+
+    output = tmp_path / "output"
+    with py7zr.SevenZipFile(target, "r") as archive:
+        assert archive.archiveinfo().blocks == 1
+        archive.extractall(output)
+    assert (output / directory.name).is_dir()
+    assert (output / "existing.txt").read_bytes() == b"existing contents"
+
+
+@pytest.mark.files
 def test_append_empty_files(tmp_path):
     tmp_path.joinpath("src").mkdir()
     tmp_path.joinpath("tgt").mkdir()
