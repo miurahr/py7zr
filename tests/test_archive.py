@@ -617,6 +617,31 @@ def test_compress_absolute_symlink_as_relative(tmp_path):
     sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
     reason="Administrator rights is required to make symlink on windows",
 )
+def test_compress_symlink_after_writestr(tmp_path):
+    original = tmp_path / "original.txt"
+    original.write_bytes(b"original contents")
+    link = tmp_path / "link.txt"
+    link.symlink_to(original)
+    target = io.BytesIO()
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"in-memory contents", "memory.txt")
+        archive.write(original, original.name)
+        archive.write(link, link.name)
+
+    output = tmp_path / "output"
+    target.seek(0)
+    with py7zr.SevenZipFile(target, "r") as archive:
+        archive.extractall(output)
+    assert (output / "memory.txt").read_bytes() == b"in-memory contents"
+    assert (output / link.name).is_symlink()
+    assert (output / link.name).read_bytes() == b"original contents"
+
+
+@pytest.mark.files
+@pytest.mark.skipif(
+    sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
+    reason="Administrator rights is required to make symlink on windows",
+)
 def test_compress_files_deref(tmp_path):
     tmp_path.joinpath("src").mkdir()
     tmp_path.joinpath("tgt").mkdir()
