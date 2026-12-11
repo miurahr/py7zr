@@ -1997,8 +1997,9 @@ class Worker:
         # normalize as posix style
         linkname = pathlib.Path(linkname).as_posix()
         member = None
-        for j in range(len(self.files)):
-            if linkname == self.files[j].origin.as_posix():
+        for file in self.files:
+            origin = file.origin
+            if origin is not None and linkname == origin.as_posix():
                 # FIXME: when API user specify arcname, it will break
                 member = os.path.relpath(linkname, os.path.dirname(targetname))
                 break
