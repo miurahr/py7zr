@@ -1425,10 +1425,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
             path = pathlib.Path(file)
         else:
             path = file
-        folder = self.header.initialize()
         if dereference is None:
             dereference = self.dereference
         file_info = self._make_file_info(path, arcname, dereference)
+        folder = None
+        if not file_info["emptystream"] or self.mode != "a" or self.header.main_streams is None:
+            folder = self.header.initialize()
         self.header.files_info.files.append(file_info)
         self.header.files_info.emptyfiles.append(file_info["emptystream"])
         self.files.append(file_info)
