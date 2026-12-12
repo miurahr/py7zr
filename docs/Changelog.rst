@@ -19,6 +19,8 @@ Added
 
 Fixed
 -----
+- Calling ``SevenZipFile.test()`` while writing or appending files no longer
+  corrupts data already written to the archive. (#534)
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
 
