@@ -1284,10 +1284,11 @@ class Header:
 
     def initialize(self):
         if not self._initialized:
-            self._initialized = True
             folder = Folder()
             folder.password = self.password
             folder.prepare_coderinfo(self.filters)
+            # set only after prepare_coderinfo() succeeds, so close() does not flush a missing folder
+            self._initialized = True
             if self.main_streams is not None:
                 # append mode
                 if self.main_streams.unpackinfo is not None:
