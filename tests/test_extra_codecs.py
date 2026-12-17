@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import pathlib
+import random
 import sys
 import zipfile
 import zlib
@@ -238,6 +239,19 @@ def test_compress_ppmd_2(tmp_path):
         archive.writeall(tmp_path.joinpath("10000SalesRecords.csv"))
     #
     p7zip_test(tmp_path / "target.7z")
+
+
+@pytest.mark.basic
+def test_ppmd_writestr_incompressible_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setattr(py7zr.compressor, "get_default_blocksize", lambda: 32 * 1024)
+    data = random.Random(0).randbytes(1024 * 1024)
+    target = tmp_path / "target.7z"
+    filters = [{"id": py7zr.FILTER_PPMD, "order": 6, "mem": "4m"}]
+    with py7zr.SevenZipFile(target, "w", filters=filters) as archive:
+        archive.writestr(data, "payload.bin")
+    with py7zr.SevenZipFile(target, "r") as archive:
+        archive.extractall(path=tmp_path)
+    assert (tmp_path / "payload.bin").read_bytes() == data
 
 
 @pytest.mark.basic
