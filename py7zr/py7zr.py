@@ -1576,8 +1576,6 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :return: ``True`` if all stored CRCs match, ``False`` if one does not,
             or ``None`` when the archive stores no packed-stream CRCs.
         """
-        self.fp.seek(self.pack_data_start)
-        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
         crcs: list[int] | None = self.header.main_streams.packinfo.crcs
         if crcs is None or len(crcs) == 0:
             return None
@@ -1585,13 +1583,18 @@ class SevenZipFile(contextlib.AbstractContextManager):
         packsizes = self.header.main_streams.packinfo.packsizes
         digestdefined = self.header.main_streams.packinfo.digestdefined
         j = 0
-        for i, d in enumerate(digestdefined):
-            if d:
-                if self._read_digest(packpos, packsizes[i]) != crcs[j]:
-                    return False
-                j += 1
-            packpos += packsizes[i]
-        return True
+        # In append mode, reading existing streams must not disturb the active writer.
+        position = self.fp.tell()
+        try:
+            for i, d in enumerate(digestdefined):
+                if d:
+                    if self._read_digest(packpos, packsizes[i]) != crcs[j]:
+                        return False
+                    j += 1
+                packpos += packsizes[i]
+            return True
+        finally:
+            self.fp.seek(position)
 
     def testzip(self) -> str | None:
         """Decompress every member and check its CRC, without writing files.

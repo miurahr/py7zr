@@ -412,10 +412,25 @@ def test_py7zr_list_values():
 
 
 @pytest.mark.basic
-def test_multiple_uses():
-    with py7zr.SevenZipFile(os.path.join(testdata_path, "test_multiple.7z"), "w") as archive:
-        archive.writestr("1", "1.txt")
-        archive.test()
+@pytest.mark.parametrize("mode, expected", [("w", None), ("x", None), ("a", True)])
+def test_during_write_preserves_archive(tmp_path, mode, expected):
+    target = tmp_path / "test_multiple.7z"
+    password = "secret" if mode == "a" else None
+    if mode == "a":
+        # A password makes the first stream carry a packed CRC for test() to check.
+        with py7zr.SevenZipFile(target, "w", password=password) as archive:
+            archive.writestr(b"old", "old.txt")
+
+    # COPY writes the data immediately, before close() flushes the archive.
+    with py7zr.SevenZipFile(target, mode, filters=[{"id": py7zr.FILTER_COPY}]) as archive:
+        archive.writestr(b"new", "new.txt")
+        assert archive.test() is expected
+
+    with py7zr.SevenZipFile(target, "r", password=password) as archive:
+        archive.extractall(tmp_path)
+    assert (tmp_path / "new.txt").read_bytes() == b"new"
+    if mode == "a":
+        assert (tmp_path / "old.txt").read_bytes() == b"old"
 
 
 @pytest.mark.basic
