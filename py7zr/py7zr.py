@@ -1578,6 +1578,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         """
         self.fp.seek(self.pack_data_start)
         self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+        if self.header.main_streams is None:
+            return None
         crcs: list[int] | None = self.header.main_streams.packinfo.crcs
         if crcs is None or len(crcs) == 0:
             return None

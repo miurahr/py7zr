@@ -541,3 +541,11 @@ The archive is encrypted but password is not given. FAILED.
     cli.run(["t", arcfile])
     out, err = capsys.readouterr()
     assert out == expected
+
+
+@pytest.mark.cli
+def test_cli_test_archive_without_packed_streams(capsys):
+    assert py7zr.cli.Cli().run(["t", os.path.join(testdata_path, "empty.7z")]) == 0
+    out, _ = capsys.readouterr()
+    assert "Blocks = 0" in out
+    assert out.endswith("Everything is Ok\n")

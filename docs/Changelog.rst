@@ -21,6 +21,8 @@ Fixed
 -----
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- ``SevenZipFile.test()`` and the ``t`` command no longer fail with ``AttributeError``
+  on archives that hold no packed streams, such as an empty archive.
 
 Changed
 -------
