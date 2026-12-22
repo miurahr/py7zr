@@ -584,6 +584,25 @@ def test_compress_directories(tmp_path):
     sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
     reason="Administrator rights is required to make symlink on windows",
 )
+def test_compress_dangling_symlink(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "link").symlink_to("missing.txt")
+    (src / "other.txt").write_text("other")
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "w") as archive:
+        archive.writeall(src, "src")
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "r") as archive:
+        assert archive.getinfo("src/link").is_symlink
+        archive.extractall(tmp_path / "tgt")
+    assert os.readlink(tmp_path / "tgt" / "src" / "link") == "missing.txt"
+    assert (tmp_path / "tgt" / "src" / "other.txt").read_text() == "other"
+
+
+@pytest.mark.files
+@pytest.mark.skipif(
+    sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
+    reason="Administrator rights is required to make symlink on windows",
+)
 def test_compress_absolute_symlink_as_relative(tmp_path):
     # test case derived by github issue#112
     src = tmp_path / "src"
