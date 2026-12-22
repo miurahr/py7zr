@@ -11,6 +11,8 @@ import pytest
 from py7zr import SevenZipFile
 from py7zr.exceptions import Bad7zFile
 from py7zr.helpers import check_archive_path, get_sanitized_output_path, is_path_valid
+from py7zr.io import BytesIOFactory
+from py7zr.member import MemberType
 from py7zr.properties import FILTER_LZMA2, PRESET_DEFAULT
 
 testdata_path = os.path.join(os.path.dirname(__file__), "data")
@@ -751,3 +753,63 @@ def test_get_sanitized_output_path_rejects_dotdot_component(tmp_path, monkeypatc
     # the path=None branch must return a *relative*, normalized name (writer factory keys)
     assert get_sanitized_output_path("./dir/file.txt", None) == pathlib.Path("dir/file.txt")
     assert get_sanitized_output_path("./dir/file.txt", tmp_path) == tmp_path / "dir" / "file.txt"
+
+
+def _write_symlink_member(archive, target: str, arcname: str):
+    archive.writestr(target, arcname)
+    archive.header.files_info.files[-1]["attributes"] = MemberType.SYMLINK.attributes()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("target", ["../outside", "sub/../../outside", "/outside"])
+def test_factory_create_symlink_rejects_target_outside(tmp_path, target):
+    """A link that escapes the output directory must not reach WriterFactory.create_symlink()."""
+    links = []
+
+    class SymlinkFactory(BytesIOFactory):
+        def create_symlink(self, filename, target):
+            links.append((filename, target))
+
+    with SevenZipFile(tmp_path / "evil.7z", "w") as archive:
+        _write_symlink_member(archive, target, "link")
+
+    with SevenZipFile(tmp_path / "evil.7z", "r") as archive:
+        with pytest.raises(Bad7zFile, match="Symlink point out"):
+            archive.extractall(path=tmp_path / "root", factory=SymlinkFactory(limit=1024))
+    assert links == []
+
+
+@pytest.mark.skipif(
+    sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
+    reason="Administrator rights is required to make symlink on windows",
+)
+@pytest.mark.security
+def test_factory_create_symlink_rejects_member_through_link_chain(tmp_path):
+    """
+    Each link points inside the root when it is created, but the second one
+    changes where the first one leads.  A factory that creates the links on disk
+    must not be asked for a member that is outside of the root by then.
+    """
+    opened = []
+
+    class DiskFactory(BytesIOFactory):
+        def create(self, filename):
+            opened.append(filename)
+            return super().create(filename)
+
+        def create_symlink(self, filename, target):
+            pathlib.Path(filename).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(filename).symlink_to(target)
+
+    with SevenZipFile(tmp_path / "chain.7z", "w") as archive:
+        _write_symlink_member(archive, "a/b/../../c", "first")
+        _write_symlink_member(archive, "../x", "a/b")
+        archive.writestr("evil", "first/evil.txt")
+
+    root = tmp_path / "root"
+    with SevenZipFile(tmp_path / "chain.7z", "r") as archive:
+        with pytest.raises(Bad7zFile, match="Specified path is bad"):
+            archive.extractall(path=root, factory=DiskFactory(limit=1024))
+    assert (root / "first").is_symlink()
+    assert (root / "a" / "b").is_symlink()
+    assert opened == []

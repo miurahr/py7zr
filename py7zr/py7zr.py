@@ -1865,6 +1865,9 @@ class Worker:
                     if not is_path_valid(fileish, path):
                         raise Bad7zFile(f"Specified path is bad: {fileish}")
                     fileish.parent.mkdir(parents=True, exist_ok=True)
+                elif fileish.supports_symlink and not is_path_valid(pathlib.Path(fileish.name), path):
+                    # the factory may have created links on disk since the names were checked
+                    raise Bad7zFile(f"Specified path is bad: {fileish.name}")
                 if not f.emptystream:
                     if f.is_junction and not isinstance(fileish, MemIO) and sys.platform == "win32":
                         with io.BytesIO() as ofp:
@@ -1896,6 +1899,15 @@ class Worker:
                                 fileish.symlink_to(sym_target)
                             else:
                                 raise Bad7zFile("Symlink point out of target directory.")
+                    elif f.is_symlink and isinstance(fileish, MemIO) and fileish.supports_symlink:
+                        with io.BytesIO() as omfp:
+                            crc32 = self.decompress(fp, f.folder, omfp, f.uncompressed, f.compressed, src_end, q)
+                            if f.crc32 is not None and crc32 != f.crc32:
+                                raise CrcError(crc32, f.crc32, f.filename)
+                            dst = omfp.getvalue().decode("utf-8")
+                        if not is_path_valid(pathlib.Path(fileish.name).parent.joinpath(dst), path):
+                            raise Bad7zFile("Symlink point out of target directory.")
+                        fileish.symlink_to(dst)
                     else:
                         with fileish.open(mode="wb") as obfp:
                             crc32 = self.decompress(fp, f.folder, obfp, f.uncompressed, f.compressed, src_end, q)

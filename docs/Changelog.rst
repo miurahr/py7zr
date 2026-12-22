@@ -16,6 +16,8 @@ Added
   The *callback* argument is keyword-only.
 - Add keyword-only *dereference* argument to ``write`` and ``writeall``,
   overriding the ``SevenZipFile`` *dereference* setting for that call.
+- Add optional ``WriterFactory.create_symlink`` method, called with the name and
+  the target of a symbolic link when extracting with a *factory*. (#664)
 
 Fixed
 -----
