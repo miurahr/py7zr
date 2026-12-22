@@ -21,6 +21,9 @@ Fixed
 -----
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- Fix extraction of archives that chain a BCJ filter with PPMd, LZMA1 or BZip2 and have
+  very short members, and never ask the PPMd decoder for more data than its stream
+  holds. (#762)
 
 Changed
 -------

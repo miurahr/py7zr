@@ -255,6 +255,76 @@ def test_ppmd_writestr_incompressible_roundtrip(tmp_path, monkeypatch):
 
 
 @pytest.mark.basic
+@pytest.mark.parametrize("blocksize", [16, 32 * 1024])
+@pytest.mark.parametrize(
+    "bcj_filter, sizes",
+    [
+        (py7zr.FILTER_X86, [1, 100]),
+        (py7zr.FILTER_X86, [2, 3000]),
+        (py7zr.FILTER_X86, [1, 1, 1, 1, 1, 1]),
+        (py7zr.FILTER_ARM, [3, 100]),
+        (py7zr.FILTER_ARMTHUMB, [1, 100]),
+        (py7zr.FILTER_POWERPC, [3, 100]),
+        (py7zr.FILTER_SPARC, [3, 100]),
+    ],
+)
+def test_bcj_ppmd_short_member_roundtrip(tmp_path, monkeypatch, bcj_filter, sizes, blocksize):
+    # The BCJ stage holds back a partial unit, so a short member needs more than one round (#762).
+    asked = []
+    decompress = py7zr.compressor.PpmdDecompressor.decompress
+
+    def record(self, data, max_length=-1):
+        remaining = sum(sizes) - sum(n for _, _, n in asked)
+        res = decompress(self, data, max_length)
+        asked.append((max_length, remaining, len(res)))
+        return res
+
+    monkeypatch.setattr(py7zr.compressor, "get_default_blocksize", lambda: blocksize)
+    monkeypatch.setattr(py7zr.compressor.PpmdDecompressor, "decompress", record)
+    filters = [{"id": bcj_filter}, {"id": py7zr.FILTER_PPMD, "order": 6, "mem": 24}]
+    members = {f"m{i}.bin": random.Random(i).randbytes(n) for i, n in enumerate(sizes)}
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w", filters=filters) as archive:
+        for name, data in members.items():
+            archive.writestr(data, name)
+    with py7zr.SevenZipFile(target, "r") as archive:
+        archive.extractall(path=tmp_path)
+    assert {name: (tmp_path / name).read_bytes() for name in members} == members
+    # never ask the decoder for more than its stream still holds
+    assert all(max_length <= remaining for max_length, remaining, _ in asked)
+
+
+@pytest.mark.security
+def test_chain_without_output_gives_up(tmp_path, monkeypatch):
+    # The inner stream is only empty deflate blocks: the first stage always progresses, the last never yields.
+    class EmptyBlocks:
+        def compress(self, data):
+            return b""
+
+        def flush(self):
+            return b"\0\0\0\xff\xff" * 1000
+
+    decompressor = py7zr.compressor.DeflateDecompressor
+    monkeypatch.setitem(py7zr.compressor.algorithm_class_map, py7zr.FILTER_DEFLATE, (EmptyBlocks, decompressor))
+    calls = []
+    decompress = decompressor.decompress
+
+    def record(self, data, max_length=-1):
+        calls.append(max_length)
+        return decompress(self, data, max_length)
+
+    monkeypatch.setattr(decompressor, "decompress", record)
+    target = tmp_path / "target.7z"
+    filters = [{"id": py7zr.FILTER_DEFLATE}, {"id": py7zr.FILTER_BZIP2}]
+    with py7zr.SevenZipFile(target, "w", filters=filters) as archive:
+        archive.writestr(b"A", "a.bin")
+    with pytest.raises(py7zr.Bad7zFile):
+        with py7zr.SevenZipFile(target, "r") as archive:
+            archive.extractall(path=tmp_path)
+    assert len(calls) < 50
+
+
+@pytest.mark.basic
 def test_compress_decompress_brotli(tmp_path):
     my_filters = [{"id": py7zr.FILTER_BROTLI, "level": 11}]
     #

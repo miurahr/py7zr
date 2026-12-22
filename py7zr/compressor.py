@@ -685,7 +685,9 @@ class SevenZipDecompressor:
     def _decompress(self, data, max_length: int):
         for i, decompressor in enumerate(self.chain):
             if self._unpacked[i] < self._unpacksizes[i]:
-                data = decompressor.decompress(data, max_length)
+                # A stage behind a BCJ filter can hold less than the caller still wants.
+                remaining = self._unpacksizes[i] - self._unpacked[i]
+                data = decompressor.decompress(data, min(max_length, remaining))
                 self._unpacked[i] += len(data)
             elif len(data) == 0:
                 data = b""
@@ -727,6 +729,7 @@ class SevenZipDecompressor:
                 res = self._buf[self._pos : self._pos + max_length]
                 self._pos += max_length
             else:
+                unpacked = sum(self._unpacked)
                 data = self._read_data(fp)
                 if len(self._unused) > 0:
                     tmp = self._decompress(self._unused + data, max_length)
@@ -738,6 +741,11 @@ class SevenZipDecompressor:
                     data = self._read_data(fp)
                     if data:
                         tmp = self._decompress(data, max_length)
+                for _ in range(8):  # a BCJ filter holds back fewer than 8 bytes
+                    if tmp or sum(self._unpacked) == unpacked:
+                        break
+                    unpacked = sum(self._unpacked)
+                    tmp = self._decompress(self._read_data(fp), max_length)
                 if current_buf_len + len(tmp) <= max_length:
                     res = self._buf[self._pos :] + tmp
                     self._buf = bytearray()
