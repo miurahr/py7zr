@@ -646,15 +646,7 @@ class SevenZipDecompressor:
                     self.methods_map[bcj_index] = False
                     break
         self.chain: list[bz2.BZ2Decompressor | lzma.LZMADecompressor | ISevenZipDecompressor] = []
-        self._unpacksizes: list[int] = []
         self.input_size = self.input_size
-        shift = 0
-        prev = False
-        for i, r in enumerate(self.methods_map):
-            shift += 1 if r and prev else 0
-            prev = r
-            self._unpacksizes.append(unpacksizes[i - shift])
-        self._unpacked = [0 for _ in range(len(self._unpacksizes))]
         self.consumed = 0
         self._unused = bytearray()
         self._buf = bytearray()
@@ -681,6 +673,9 @@ class SevenZipDecompressor:
                         self.chain.append(self._get_alternative_decompressor(coders[i], unpacksizes[i], password))
         else:
             raise UnsupportedCompressionMethodError(coders, "Combination order of methods is not supported.")
+        # Only trailing native coders share a decompressor, and it produces the last size.
+        self._unpacksizes: list[int] = [*unpacksizes[: len(self.chain) - 1], unpacksizes[-1]]
+        self._unpacked = [0] * len(self.chain)
 
     def _decompress(self, data, max_length: int):
         for i, decompressor in enumerate(self.chain):

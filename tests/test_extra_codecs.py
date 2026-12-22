@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import os
@@ -292,6 +293,20 @@ def test_bcj_ppmd_short_member_roundtrip(tmp_path, monkeypatch, bcj_filter, size
     assert {name: (tmp_path / name).read_bytes() for name in members} == members
     # never ask the decoder for more than its stream still holds
     assert all(max_length <= remaining for max_length, remaining, _ in asked)
+
+
+@pytest.mark.basic
+def test_extract_chain_with_separate_native_decoders():
+    # Written by 7-Zip with -m0=BZip2 -m1=LZMA2 -m2=LZMA2. Every stage has its own unpacked size.
+    archive_data = base64.b64decode(
+        "N3q8ryccAAQQjVBuNgAAAAAAAABiAAAAAAAAAMoNmz0BADEBAC1CWmg5MUFZJlNZ7bQKawAAEwEgoAAAEAAAoAAwzAUpplGxUeLu"
+        "SKcKEh22gU1gAAABBAYAAQk2AAcLAQADISEBAyEhAQMDBAICAQACAQwyLqcQAAgKAZfUfkYAAAUBGQ0AAAAAAAAAAAAAAAAAEQkA"
+        "YgBpAGcAAAAZAgAAFAoBADBPj2Rbkt0BFQYBACCApIEAAA=="
+    )
+    factory = py7zr.io.BytesIOFactory(10000)
+    with py7zr.SevenZipFile(io.BytesIO(archive_data)) as archive:
+        archive.extractall(factory=factory)
+    assert factory.products["big"].read() == b"a" * 10000
 
 
 @pytest.mark.security
