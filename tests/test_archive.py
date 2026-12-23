@@ -603,6 +603,23 @@ def test_compress_dangling_symlink(tmp_path):
     sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
     reason="Administrator rights is required to make symlink on windows",
 )
+def test_compress_relative_symlink_keeps_target(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    os.mkdir("src")
+    pathlib.Path("src/file").write_text("x")
+    os.symlink("src/file", "src/link")  # means src/src/file, which is not there
+    with py7zr.SevenZipFile("target.7z", "w") as archive:
+        archive.writeall("src", "src")
+    with py7zr.SevenZipFile("target.7z", "r") as archive:
+        archive.extractall("tgt")
+    assert pathlib.Path(os.readlink("tgt/src/link")).as_posix() == "src/file"
+
+
+@pytest.mark.files
+@pytest.mark.skipif(
+    sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
+    reason="Administrator rights is required to make symlink on windows",
+)
 def test_compress_absolute_symlink_as_relative(tmp_path):
     # test case derived by github issue#112
     src = tmp_path / "src"

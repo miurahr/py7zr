@@ -1998,7 +1998,8 @@ class Worker:
         linkname = pathlib.Path(linkname).as_posix()
         member = None
         for j in range(len(self.files)):
-            if linkname == self.files[j].origin.as_posix():
+            # A relative target is already relative to the link, so only an absolute one is rewritten.
+            if os.path.isabs(linkname) and linkname == self.files[j].origin.as_posix():
                 # FIXME: when API user specify arcname, it will break
                 member = os.path.relpath(linkname, os.path.dirname(targetname))
                 break
