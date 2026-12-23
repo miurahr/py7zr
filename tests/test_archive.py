@@ -596,6 +596,9 @@ def test_compress_dangling_symlink(tmp_path):
         archive.extractall(tmp_path / "tgt")
     assert os.readlink(tmp_path / "tgt" / "src" / "link") == "missing.txt"
     assert (tmp_path / "tgt" / "src" / "other.txt").read_text() == "other"
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "r") as archive:
+        archive.extractall(tmp_path / "tgt")  # the broken link is already there
+    assert os.readlink(tmp_path / "tgt" / "src" / "link") == "missing.txt"
 
 
 @pytest.mark.files

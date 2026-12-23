@@ -1874,7 +1874,7 @@ class Worker:
                             junction_target = fileish.parent.joinpath(dst)
                             if is_path_valid(junction_target, path):
                                 # fileish.unlink(missing_ok=True) > py3.7
-                                if fileish.exists():
+                                if fileish.is_symlink() or fileish.exists():
                                     fileish.unlink()
                                 if sys.platform == "win32":  # hint for mypy
                                     # CreateJunction(src_path, dst_path): src is the existing target,
@@ -1891,7 +1891,7 @@ class Worker:
                             if is_path_valid(fileish.parent.joinpath(dst), path):
                                 sym_target = pathlib.Path(dst)
                                 # fileish.unlink(missing_ok=True) > py3.7
-                                if fileish.exists():
+                                if fileish.is_symlink() or fileish.exists():
                                     fileish.unlink()
                                 fileish.symlink_to(sym_target)
                             else:
