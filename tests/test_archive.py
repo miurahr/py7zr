@@ -620,7 +620,7 @@ def test_compress_relative_symlink_keeps_target(tmp_path, monkeypatch):
 
 @pytest.mark.files
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows rewrites the separators of a link target")
-@pytest.mark.parametrize("target", ["file/", "missing/", "./missing", "a//b"])
+@pytest.mark.parametrize("target", ["file/", "missing/", "./missing", "a//b", "\\\\?\\missing"])
 def test_compress_relative_symlink_not_normalized(tmp_path, target):
     """'link -> file/' can not be opened when file is a regular file, but 'link -> file' can."""
     src = tmp_path / "src"

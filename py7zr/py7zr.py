@@ -1992,8 +1992,8 @@ class Worker:
         """
         targetname: str = target.as_posix()
         linkname = str(readlink(targetname))
-        # Check windows full path symlinks
-        if linkname.startswith("\\\\?\\"):
+        # Check windows full path symlinks, on other systems this is an ordinary name
+        if sys.platform == "win32" and linkname.startswith("\\\\?\\"):
             linkname = linkname[4:]
         # A relative target is already relative to the link, so it is stored as it is.
         if not os.path.isabs(linkname):
