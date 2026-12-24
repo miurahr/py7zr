@@ -81,6 +81,9 @@ if TYPE_CHECKING:
 if sys.platform.startswith("win"):
     import _winapi
 
+# Windows allows 32767 UTF-16 units in a path, which is at most 98301 bytes in UTF-8. Other systems allow less.
+MAX_SYMLINK_TARGET = 98301
+
 
 class SupportsReadAndSeek(Protocol):
     def read(self, n: int = -1) -> bytes: ...
@@ -1900,6 +1903,9 @@ class Worker:
                             else:
                                 raise Bad7zFile("Symlink point out of target directory.")
                     elif f.is_symlink and isinstance(fileish, MemIO) and fileish.supports_symlink:
+                        # The target is buffered as a whole here, so do not trust the size in the archive.
+                        if f.uncompressed > MAX_SYMLINK_TARGET:
+                            raise Bad7zFile(f"Symlink target is too long: {f.filename}")
                         with io.BytesIO() as omfp:
                             crc32 = self.decompress(fp, f.folder, omfp, f.uncompressed, f.compressed, src_end, q)
                             if f.crc32 is not None and crc32 != f.crc32:

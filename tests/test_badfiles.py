@@ -779,6 +779,32 @@ def test_factory_create_symlink_rejects_target_outside(tmp_path, target):
     assert links == []
 
 
+@pytest.mark.security
+def test_factory_create_symlink_rejects_too_long_target(tmp_path):
+    """The target is kept in memory, so a huge payload marked as a link must be refused."""
+    links = []
+
+    class SymlinkFactory(BytesIOFactory):
+        def create_symlink(self, filename, target):
+            links.append((filename, target))
+
+    with SevenZipFile(tmp_path / "long.7z", "w") as archive:
+        _write_symlink_member(archive, "file", "good")
+        _write_symlink_member(archive, "x" * 200000, "bad")
+        archive.writestr("data", "file")
+
+    with SevenZipFile(tmp_path / "long.7z", "r") as archive:
+        with pytest.raises(Bad7zFile, match="Symlink target is too long"):
+            archive.extractall(factory=SymlinkFactory(limit=1024))
+    assert links == [("good", "file")]
+
+    # other members of the same solid block are still readable
+    factory = SymlinkFactory(limit=1024)
+    with SevenZipFile(tmp_path / "long.7z", "r") as archive:
+        archive.extract(targets=["file"], factory=factory)
+    assert factory.get("file").read() == b"data"
+
+
 @pytest.mark.skipif(
     sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
     reason="Administrator rights is required to make symlink on windows",

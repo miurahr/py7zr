@@ -155,7 +155,8 @@ class WriterFactory(ABC):
         :meth:`create` is called for symbolic links too, and the link target is
         written to the returned object as if it were file data.
 
-        A link that points outside of the output directory is rejected with
+        A link that points outside of the output directory, or whose target is
+        longer than any path can be, is rejected with
         :class:`py7zr.Bad7zFile` before this method is called. Links extracted
         earlier are followed in that check only when they exist on disk at
         their *filename*, so check *target* yourself if you create the links
