@@ -1874,7 +1874,7 @@ class Worker:
                             junction_target = fileish.parent.joinpath(dst)
                             if is_path_valid(junction_target, path):
                                 # fileish.unlink(missing_ok=True) > py3.7
-                                if fileish.is_symlink() or fileish.exists():
+                                if os.path.lexists(fileish):
                                     fileish.unlink()
                                 if sys.platform == "win32":  # hint for mypy
                                     # CreateJunction(src_path, dst_path): src is the existing target,
@@ -1889,9 +1889,10 @@ class Worker:
                             dst = omfp.read().decode("utf-8")
                             # check sym_target points inside an archive target?
                             if is_path_valid(fileish.parent.joinpath(dst), path):
-                                sym_target = pathlib.Path(dst)
+                                # keep the target as stored, pathlib would drop a trailing slash
+                                sym_target = str(pathlib.Path(dst)) if sys.platform == "win32" else dst
                                 # fileish.unlink(missing_ok=True) > py3.7
-                                if fileish.is_symlink() or fileish.exists():
+                                if os.path.lexists(fileish):
                                     fileish.unlink()
                                 fileish.symlink_to(sym_target)
                             else:
@@ -1990,16 +1991,18 @@ class Worker:
         Find the target member of a symlink or hardlink member in the archive.
         """
         targetname: str = target.as_posix()
-        linkname: str | pathlib.Path = readlink(targetname)
+        linkname = str(readlink(targetname))
         # Check windows full path symlinks
-        if str(linkname).startswith("\\\\?\\"):
-            linkname = str(linkname)[4:]
+        if linkname.startswith("\\\\?\\"):
+            linkname = linkname[4:]
+        # A relative target is already relative to the link, so it is stored as it is.
+        if not os.path.isabs(linkname):
+            return linkname.replace(os.sep, "/")
         # normalize as posix style
         linkname = pathlib.Path(linkname).as_posix()
         member = None
         for j in range(len(self.files)):
-            # A relative target is already relative to the link, so only an absolute one is rewritten.
-            if os.path.isabs(linkname) and linkname == self.files[j].origin.as_posix():
+            if linkname == self.files[j].origin.as_posix():
                 # FIXME: when API user specify arcname, it will break
                 member = os.path.relpath(linkname, os.path.dirname(targetname))
                 break

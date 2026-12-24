@@ -619,6 +619,26 @@ def test_compress_relative_symlink_keeps_target(tmp_path, monkeypatch):
 
 
 @pytest.mark.files
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows rewrites the separators of a link target")
+@pytest.mark.parametrize("target", ["file/", "missing/", "./missing", "a//b"])
+def test_compress_relative_symlink_not_normalized(tmp_path, target):
+    """'link -> file/' can not be opened when file is a regular file, but 'link -> file' can."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "file").write_text("x")
+    os.symlink(target, src / "link")
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "w") as archive:
+        archive.writeall(src, "src")
+    factory = py7zr.io.BytesIOFactory(limit=1024)
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "r") as archive:
+        archive.extractall(factory=factory)
+    assert factory.get("src/link").read() == target.encode()
+    with py7zr.SevenZipFile(tmp_path / "target.7z", "r") as archive:
+        archive.extractall(tmp_path / "tgt")
+    assert os.readlink(tmp_path / "tgt" / "src" / "link") == target
+
+
+@pytest.mark.files
 @pytest.mark.skipif(
     sys.platform.startswith("win") and (ctypes.windll.shell32.IsUserAnAdmin() == 0),
     reason="Administrator rights is required to make symlink on windows",
