@@ -9,6 +9,9 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+`v1.1.5`_
+=========
+
 Security
 --------
 - Fix excessive CPU use in 7zAES key derivation on a crafted archive
@@ -329,7 +332,8 @@ Changed
 
 
 .. History links
-.. _Unreleased: https://github.com/miurahr/py7zr/compare/v1.1.4...HEAD
+.. _Unreleased: https://github.com/miurahr/py7zr/compare/v1.1.5...HEAD
+.. _v1.1.5: https://github.com/miurahr/py7zr/compare/v1.1.4..v1.1.5
 .. _v1.1.4: https://github.com/miurahr/py7zr/compare/v1.1.3..v1.1.4
 .. _v1.1.3: https://github.com/miurahr/py7zr/compare/v1.1.2..v1.1.3
 .. _v1.1.2: https://github.com/miurahr/py7zr/compare/v1.1.1..v1.1.2
