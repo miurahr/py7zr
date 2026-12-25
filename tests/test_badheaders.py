@@ -205,3 +205,24 @@ def test_encoded_header_truncated_stream_does_not_hang():
     nextheader = b"\x17" + _PACK_INFO + _UNPACK_INFO + b"\x0c\x83\xe8\x00\x00"
     with pytest.raises(Bad7zFile):
         SevenZipFile(io.BytesIO(_craft_archive(nextheader, packed=b"\x00" * 16)), "r")
+
+
+def _complex_folder(incoder: int, outcoder: int) -> bytes:
+    # one complex coder with 2 in / 2 out streams and a single bind pair
+    return bytes([1, 0x11, 0x21, 2, 2, incoder, outcoder]) + b"\x00" * 16
+
+
+def test_folder_bindpair_lookup():
+    from py7zr.archiveinfo import Folder
+
+    folder = Folder()
+    folder._read(io.BytesIO(_complex_folder(1, 0)))
+    assert folder.packed_indices == [0]
+
+
+@pytest.mark.parametrize("incoder,outcoder", [(5, 0), (0, 5)])
+def test_folder_bindpair_out_of_range(incoder, outcoder):
+    from py7zr.archiveinfo import Folder
+
+    with pytest.raises(py7zr.exceptions.Bad7zFile):
+        Folder()._read(io.BytesIO(_complex_folder(incoder, outcoder)))
