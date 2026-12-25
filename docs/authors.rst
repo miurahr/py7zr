@@ -9,6 +9,7 @@ py7zr is written and maintained by Hiroshi Miura <miurahr@linux.com>
 
 Contributors, listed alphabetically, are:
 
+* **Akshat Bhaskar** (@aksbhaskar) -- Fix PPMd corruption on incompressible data (#790)
 * Alan Lee -- Update documentation
 * Alexander Kapshuna -- Fix shutil integration (#353)
 * @andrebrait -- Fix exception for empty 7z file (#118)
