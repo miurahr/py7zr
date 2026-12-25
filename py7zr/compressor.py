@@ -620,6 +620,7 @@ class SevenZipDecompressor:
         self.consumed: int = 0
         self.crc = crc
         self.digest: int = 0
+        self.delivered: int = 0
         if blocksize:
             self.block_size: int = blocksize
         else:
@@ -760,7 +761,13 @@ class SevenZipDecompressor:
             # all output is delivered, so read the rest of the packed input
             self.consumed += len(fp.read(min(self.input_size - self.consumed, self.block_size)))
         self.digest = calculate_crc32(res, self.digest)
+        self.delivered += len(res)
         return res
+
+    @property
+    def output_complete(self) -> bool:
+        """True once the whole folder output has passed through the digest."""
+        return self.delivered >= self.unpacksizes[-1]
 
     def check_crc(self):
         return self.crc == self.digest

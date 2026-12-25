@@ -380,6 +380,24 @@ def test_compress_deflate64(tmp_path):
 
 
 @pytest.mark.basic
+@pytest.mark.parametrize("blocksize", [16, 32 * 1024])
+def test_bcj_ppmd_short_member_folder_crc(tmp_path, monkeypatch, blocksize):
+    # Packed input can run out before the folder output does: check the folder CRC only on its whole output.
+    monkeypatch.setattr(py7zr.compressor, "get_default_blocksize", lambda: blocksize)
+    filters = [{"id": py7zr.FILTER_X86}, {"id": py7zr.FILTER_PPMD, "order": 6, "mem": 24}]
+    members = {f"m{i}.bin": random.Random(i).randbytes(n) for i, n in enumerate([1, 100])}
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w", filters=filters) as archive:
+        for name, data in members.items():
+            archive.writestr(data, name)
+    good = py7zr.helpers.calculate_crc32(b"".join(members.values()))
+    for crc, expected in [(good, None), (good ^ 1, "m1.bin")]:
+        with py7zr.SevenZipFile(target, "r") as archive:
+            archive.header.main_streams.unpackinfo.folders[0].crc = crc
+            assert archive.testzip() == expected
+
+
+@pytest.mark.basic
 @pytest.mark.skipif(hasattr(sys, "pypy_version_info"), reason="No support for deflate64 on pypy")
 def test_decompress_deflate64(tmp_path):
     with zipfile.ZipFile(srcdata) as srczip:
