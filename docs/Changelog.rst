@@ -9,6 +9,10 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+Added
+-----
+- Add CLI option ``--max-extract-size`` to protect from an unwanted extracted size
+
 `v1.1.5`_
 =========
 
