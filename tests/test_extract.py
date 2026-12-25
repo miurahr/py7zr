@@ -155,6 +155,59 @@ def test_py7zio_close_called_per_file():
     assert closed == ["github_14"]
 
 
+def test_py7zio_call_sequence():
+    """extract(factory=...) calls write, seek(0) and close, as documented for Py7zIO (#659)."""
+
+    class RecordingIO(py7zr.io.Py7zIO):
+        def __init__(self):
+            self.calls = []
+
+        def write(self, s):
+            self.calls.append(("write", bytes(s)))
+            return len(s)
+
+        def read(self, size=None):
+            self.calls.append(("read", size))
+            return b""
+
+        def seek(self, offset, whence=0):
+            self.calls.append(("seek", offset, whence))
+            return offset
+
+        def flush(self):
+            self.calls.append(("flush",))
+
+        def size(self):
+            self.calls.append(("size",))
+            return 0
+
+        def close(self):
+            self.calls.append(("close",))
+
+    class RecordingFactory(py7zr.io.WriterFactory):
+        def __init__(self):
+            self.products = {}
+
+        def create(self, filename):
+            self.products[pathlib.PurePosixPath(filename).name] = product = RecordingIO()
+            return product
+
+    target = io.BytesIO()
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"some data", "data.txt")
+        archive.writestr(b"", "empty.txt")
+    target.seek(0)
+    factory = RecordingFactory()
+    with py7zr.SevenZipFile(target, "r") as archive:
+        archive.extractall(factory=factory)
+
+    *writes, seek, close = factory.products["data.txt"].calls
+    assert {call[0] for call in writes} == {"write"}
+    assert b"".join(call[1] for call in writes) == b"some data"
+    assert [seek, close] == [("seek", 0, 0), ("close",)]
+    assert factory.products["empty.txt"].calls == [("seek", 0, 0), ("close",)]
+
+
 @pytest.mark.files
 def test_extract_factory_non_seekable():
     """extract(factory=...) must work when the factory returns non-seekable handles.
