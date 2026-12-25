@@ -56,13 +56,23 @@ with an additional ``size`` method:
     while it is decompressed. Append each chunk; py7zr never holds the whole
     archive in memory, so this is where data can be streamed elsewhere.
 
-``read``, ``seek``, ``flush``, ``size``
-    Standard stream operations; ``size`` returns the number of bytes written.
+``seek(offset, whence)``
+    Called as ``seek(0)`` after the last ``write`` of a member, so that you can
+    read the data back from the start. py7zr does not seek to any other position.
+    If the object has a ``seekable()`` method that returns ``False``, this call
+    is skipped.
 
 ``close()``
     Called once when the member is complete. It is optional to override; use it
     to release per-member resources or to finalize an upload before py7zr
     moves on to the next member.
+
+``read``, ``flush``, ``size``
+    Not called during extraction; they are there for your own code to use.
+    ``size`` returns the number of bytes written.
+
+An empty member gets no ``write`` call, only ``seek(0)`` and ``close()``. When
+extraction of a member fails, neither ``seek(0)`` nor ``close()`` is called.
 
 .. note::
 

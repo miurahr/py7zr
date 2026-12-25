@@ -123,6 +123,12 @@ class Cli:
             help="Password protected archive(you will be asked a password).",
         )
         extract_parser.add_argument("--verbose", action="store_true", help="verbose output")
+        extract_parser.add_argument(
+            "--max-extract-size",
+            type=self._max_extract_size,
+            metavar="SIZE",
+            help="Abort when the total extracted size exceeds SIZE (bytes, or with a b/k/m/g suffix).",
+        )
         create_parser = subparsers.add_parser("c")
         create_parser.set_defaults(func=self.run_create)
         create_parser.add_argument("arcfile", help="7z archive file")
@@ -141,6 +147,12 @@ class Cli:
         test_parser = subparsers.add_parser("t")
         test_parser.set_defaults(func=self.run_test)
         test_parser.add_argument("arcfile", help="7z archive file")
+        test_parser.add_argument(
+            "--max-extract-size",
+            type=self._max_extract_size,
+            metavar="SIZE",
+            help="Abort when the total decompressed size exceeds SIZE (bytes, or with a b/k/m/g suffix).",
+        )
         info_parser = subparsers.add_parser("i")
         info_parser.set_defaults(func=self.run_info)
         parser.add_argument("--version", action="store_true", help="Show version")
@@ -301,12 +313,17 @@ class Cli:
             return 1
         with open(target, "rb") as f:
             try:
-                a = py7zr.SevenZipFile(f)
+                a = py7zr.SevenZipFile(f, max_extract_size=args.max_extract_size)
                 file = sys.stdout
                 file.write(f"Testing archive: {a.filename}\n")
                 self.print_archiveinfo(archive=a, file=file)
                 file.write("\n")
-                if a.testzip() is None:
+                try:
+                    result = a.testzip()
+                except py7zr.exceptions.DecompressionBombError:
+                    file.write("Decompressed size exceeds the limit. ABORT.\n")
+                    return 1
+                if result is None:
                     file.write("Everything is Ok\n")
                     return 0
                 else:
@@ -334,7 +351,7 @@ class Cli:
                 sys.stderr.write("Warning: your password may be shown.\n")
                 return 1
         try:
-            a = py7zr.SevenZipFile(target, "r", password=password)
+            a = py7zr.SevenZipFile(target, "r", password=password, max_extract_size=args.max_extract_size)
         except py7zr.exceptions.Bad7zFile:
             print("Header is corrupted. Cannot read as 7z file.")
             return 1
@@ -363,6 +380,9 @@ class Cli:
                 )
             else:
                 a.extractall(path=args.odir, callback=cb)
+        except py7zr.exceptions.DecompressionBombError:
+            print("Extracted size exceeds the limit. ABORT.")
+            return 1
         except py7zr.exceptions.UnsupportedCompressionMethodError:
             print("Unsupported compression method is used in archive. ABORT.")
             return 1
@@ -380,6 +400,13 @@ class Cli:
             return 1
         else:
             return 0
+
+    def _max_extract_size(self, size: str) -> int:
+        m = re.match(r"^([0-9]+)([bkmg]?)$", size, re.IGNORECASE)
+        if m is None:
+            raise argparse.ArgumentTypeError(f"invalid size: {size!r}")
+        num, unit = m.group(1), m.group(2)
+        return int(num) * (self.dunits[unit] if unit else 1)
 
     def _check_volumesize_valid(self, size: str) -> bool:
         if self.unit_pattern.match(size):
