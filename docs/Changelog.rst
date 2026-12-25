@@ -9,6 +9,11 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+Security
+--------
+- Fix excessive CPU use in 7zAES key derivation on a crafted archive
+  (GHSA-v7rv-29hq-cmgw).
+
 Added
 -----
 - Add optional ``ArchiveCallback`` progress reporting to ``write``, ``writeall``,
