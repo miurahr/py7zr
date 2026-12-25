@@ -9,6 +9,11 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+Security
+--------
+- * Fix ``testzip()`` ignoring ``max_extract_size``
+  (GHSA-xjxc-8p8p-5f4q).
+
 Added
 -----
 - Add optional ``ArchiveCallback`` progress reporting to ``write``, ``writeall``,
