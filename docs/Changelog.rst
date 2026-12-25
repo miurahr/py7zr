@@ -15,6 +15,8 @@ Security
   (GHSA-v7rv-29hq-cmgw).
 - Fix quadratic-time header parsing of folder bind pairs
   (GHSA-mhmq-gpmw-5w7g).
+- * Fix ``testzip()`` ignoring ``max_extract_size``
+  (GHSA-xjxc-8p8p-5f4q).
 
 Added
 -----
