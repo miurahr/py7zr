@@ -35,6 +35,8 @@ Added
 
 Fixed
 -----
+- ``ArchiveInfo.method_names`` and the CLI ``Method`` line now include the Delta
+  filter and Brotli, which were silently left out.
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
 
