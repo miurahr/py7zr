@@ -8,6 +8,7 @@ import os
 import pathlib
 import random
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ import pytest
 
 import py7zr
 from py7zr.exceptions import CrcError, UnsupportedCompressionMethodError
-from py7zr.helpers import UTC
+from py7zr.helpers import UTC, ArchiveTimestamp
 
 from . import aio7zr, decode_all
 
@@ -976,3 +977,51 @@ def test_extract_solid_reads_packed_tail_for_folder_crc(tmp_path, monkeypatch, b
             archive.extractall(path=tmp_path)
             assert tmp_path.joinpath("a").read_bytes() == b"A"
             assert tmp_path.joinpath("b").read_bytes() == b"A" * 65532
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dot_name", [".", "./", "./."])
+def test_extract_writeall_dot_roundtrip(tmp_path, dot_name):
+    src = tmp_path / "src"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.txt").write_bytes(b"root\n")
+    (src / "sub" / "b.txt").write_bytes(b"nested\n")
+
+    arc = tmp_path / "own.7z"
+    with py7zr.SevenZipFile(arc, "w") as archive:
+        archive.writeall(src, ".")
+        if dot_name != ".":
+            archive.header.files_info.files[0]["filename"] = dot_name
+
+    out = tmp_path / "out"
+    with py7zr.SevenZipFile(arc, "r") as archive:
+        assert dot_name in archive.getnames()
+        archive.extractall(path=out)
+    assert (out / "a.txt").read_bytes() == b"root\n"
+    assert (out / "sub" / "b.txt").read_bytes() == b"nested\n"
+
+
+@pytest.mark.unit
+def test_extract_root_dot_preserves_destination_metadata(tmp_path):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    if os.name == "posix":
+        src_dir.chmod(0o755)
+    arc = tmp_path / "dot_only.7z"
+    with py7zr.SevenZipFile(arc, "w") as archive:
+        archive.write(src_dir, ".")
+        archive.header.files_info.files[-1]["lastwritetime"] = ArchiveTimestamp.from_datetime(1_700_000_000.0)
+
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    if os.name == "posix":
+        dest.chmod(0o700)
+    old_mtime = 1_600_000_000.0
+    os.utime(dest, (old_mtime, old_mtime))
+
+    with py7zr.SevenZipFile(arc, "r") as archive:
+        archive.extractall(path=dest)
+    st = dest.stat()
+    assert int(st.st_mtime) == int(old_mtime)
+    if os.name == "posix":
+        assert stat.S_IMODE(st.st_mode) == 0o700

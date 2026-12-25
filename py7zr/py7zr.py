@@ -797,6 +797,16 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self.worker.register_filelike(f.id, None)
                     continue
 
+            if (
+                f.is_directory
+                and not (f.is_symlink or f.is_junction)
+                and f.filename
+                and not pathlib.PurePath(f.filename).parts
+            ):
+                # A "." directory entry refers to the destination itself (e.g. bsdtar, writeall(d, ".")).
+                self.worker.register_filelike(f.id, None)
+                continue
+
             # When archive has a multiple files which have same name
             # To guarantee order of archive, multi-thread decompression becomes off.
             # Currently always overwrite by latter archives.

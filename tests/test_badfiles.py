@@ -2,6 +2,7 @@
 import ctypes
 import os
 import pathlib
+import stat
 import sys
 from dataclasses import dataclass
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from py7zr import SevenZipFile
 from py7zr.exceptions import Bad7zFile
 from py7zr.helpers import check_archive_path, get_sanitized_output_path, is_path_valid
 from py7zr.io import BytesIOFactory
-from py7zr.member import MemberType
+from py7zr.member import FILE_ATTRIBUTE_UNIX_EXTENSION, FILE_ATTRIBUTE_UNIX_SHIFT, MemberType
 from py7zr.properties import FILTER_LZMA2, PRESET_DEFAULT
 
 testdata_path = os.path.join(os.path.dirname(__file__), "data")
@@ -839,3 +840,54 @@ def test_factory_create_symlink_rejects_member_through_link_chain(tmp_path):
     assert (root / "first").is_symlink()
     assert (root / "a" / "b").is_symlink()
     assert opened == []
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "name, attrs, is_file",
+    [
+        (".", None, True),
+        ("./", None, True),
+        ("./.", None, True),
+        (".", FILE_ATTRIBUTE_UNIX_EXTENSION | ((stat.S_IFLNK | 0o777) << FILE_ATTRIBUTE_UNIX_SHIFT), False),
+        (
+            ".",
+            getattr(stat, "FILE_ATTRIBUTE_DIRECTORY")
+            | FILE_ATTRIBUTE_UNIX_EXTENSION
+            | ((stat.S_IFLNK | 0o777) << FILE_ATTRIBUTE_UNIX_SHIFT),
+            False,
+        ),
+        (".", getattr(stat, "FILE_ATTRIBUTE_DIRECTORY") | getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT"), False),
+        (
+            ".",
+            getattr(stat, "FILE_ATTRIBUTE_DIRECTORY")
+            | getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT")
+            | FILE_ATTRIBUTE_UNIX_EXTENSION
+            | (stat.S_IFDIR << FILE_ATTRIBUTE_UNIX_SHIFT),
+            False,
+        ),
+        ("", None, False),
+        ("..", None, False),
+        ("a/..", None, False),
+        ("/", None, False),
+        ("/.", None, False),
+        ("C:/.", None, False),
+    ],
+)
+def test_extract_rejects_unsafe_dot_and_directory_entries(tmp_path, name, attrs, is_file):
+    target = tmp_path / "bad.7z"
+    with SevenZipFile(target, "w") as archive:
+        if is_file:
+            archive._writestr(b"evil", "placeholder")
+        else:
+            src_dir = tmp_path / "src"
+            src_dir.mkdir(exist_ok=True)
+            archive.write(src_dir, "placeholder")
+        entry = archive.header.files_info.files[-1]
+        entry["filename"] = name
+        if attrs is not None:
+            entry["attributes"] = attrs
+
+    with pytest.raises(Bad7zFile):
+        with SevenZipFile(target, "r") as archive:
+            archive.extractall(path=tmp_path / "out")
