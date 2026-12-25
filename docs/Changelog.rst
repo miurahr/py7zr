@@ -9,6 +9,23 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+Fixed
+-----
+- Accept a volume size without a unit suffix in the ``c`` command ``-v`` option,
+  such as ``-v 1000``.
+
+`v1.1.5`_
+=========
+
+Security
+--------
+- Fix excessive CPU use in 7zAES key derivation on a crafted archive
+  (GHSA-v7rv-29hq-cmgw).
+- Fix quadratic-time header parsing of folder bind pairs
+  (GHSA-mhmq-gpmw-5w7g).
+- * Fix ``testzip()`` ignoring ``max_extract_size``
+  (GHSA-xjxc-8p8p-5f4q).
+
 Added
 -----
 - Add optional ``ArchiveCallback`` progress reporting to ``write``, ``writeall``,
@@ -21,8 +38,6 @@ Fixed
 -----
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
-- Accept a volume size without a unit suffix in the ``c`` command ``-v`` option,
-  such as ``-v 1000``.
 
 Changed
 -------
@@ -322,7 +337,8 @@ Changed
 
 
 .. History links
-.. _Unreleased: https://github.com/miurahr/py7zr/compare/v1.1.4...HEAD
+.. _Unreleased: https://github.com/miurahr/py7zr/compare/v1.1.5...HEAD
+.. _v1.1.5: https://github.com/miurahr/py7zr/compare/v1.1.4..v1.1.5
 .. _v1.1.4: https://github.com/miurahr/py7zr/compare/v1.1.3..v1.1.4
 .. _v1.1.3: https://github.com/miurahr/py7zr/compare/v1.1.2..v1.1.3
 .. _v1.1.2: https://github.com/miurahr/py7zr/compare/v1.1.1..v1.1.2
