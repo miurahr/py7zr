@@ -29,6 +29,12 @@ class Py7zIO(ABC):
     :meth:`py7zr.SevenZipFile.extractall`. The interface is similar to
     :class:`typing.BinaryIO` with an additional :meth:`size` method.
 
+    For each member, extraction calls :meth:`write` for every chunk of data
+    (not at all when the member is empty), then ``seek(0)``, then :meth:`close`.
+    When extraction of the member fails, the last two calls are not made.
+    :meth:`read`, :meth:`flush` and :meth:`size` are not called by extraction;
+    they are there for your own code to use on the object.
+
     py7zr may extract members in worker threads, so implementations should
     be thread-safe.
     """
@@ -46,12 +52,19 @@ class Py7zIO(ABC):
 
     @abstractmethod
     def read(self, size: int | None = None) -> bytes:
-        """Return up to *size* bytes, or all remaining data when *size* is ``None``."""
+        """Return up to *size* bytes, or all remaining data when *size* is ``None``.
+
+        Not called by extraction.
+        """
         pass
 
     @abstractmethod
     def seek(self, offset: int, whence: int = 0) -> int:
         """Change the stream position, as :meth:`io.IOBase.seek`.
+
+        Extraction only calls ``seek(0)``, after the member's last :meth:`write`,
+        so that the data can be read back from the start. If the object has a
+        ``seekable()`` method that returns ``False``, this call is skipped.
 
         :return: The new absolute position.
         """
@@ -59,12 +72,12 @@ class Py7zIO(ABC):
 
     @abstractmethod
     def flush(self) -> None:
-        """Flush buffered data, if any."""
+        """Flush buffered data, if any. Not called by extraction."""
         pass
 
     @abstractmethod
     def size(self) -> int:
-        """Return the number of bytes written so far."""
+        """Return the number of bytes written so far. Not called by extraction."""
         pass
 
     def close(self) -> None:
