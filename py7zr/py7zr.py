@@ -641,6 +641,9 @@ class SevenZipFile(contextlib.AbstractContextManager):
 
         for file_id, file_info in enumerate(self.header.files_info.files):
             if not file_info["emptystream"] and folders is not None:
+                while subinfo.num_unpackstreams_folders[pstat.folder] == 0:  # skip folders without files
+                    pstat.stream += len(folders[pstat.folder].packed_indices)
+                    pstat.folder += 1
                 folder = folders[pstat.folder]
                 numinstreams = max([coder.get("numinstreams", 1) for coder in folder.coders])
                 maxsize, compressed, uncompressed, packsize, solid = self._get_fileinfo_sizes(
@@ -661,9 +664,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     if folder.solid:
                         file_in_solid += 1
                     pstat.outstreams += 1
-                    if folder.files is None:
-                        folder.files = ArchiveFileList(offset=file_id)
-                    folder.files.append(file_info)
+                    folder.files.append(ArchiveFile(file_id, file_info))
                     if pstat.input >= subinfo.num_unpackstreams_folders[pstat.folder]:
                         file_in_solid = 0
                         pstat.src_pos += sum(packinfo.packsizes[pstat.stream : pstat.stream + numinstreams])

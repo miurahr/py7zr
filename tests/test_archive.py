@@ -1208,6 +1208,42 @@ def test_compress_append_archive_w_zerofile(tmp_path):
         arc.extractall(path=tmp_path / "tgt")
 
 
+@pytest.mark.basic
+@pytest.mark.parametrize(
+    "sessions",
+    [
+        [["a"], ["b", "c"]],  # issue 404
+        [["a"], ["b"], ["c", "d"]],  # issue 505
+        [["a"], ["b", "dir/", "dir/c"]],
+        [["dir/"], ["a"]],
+        [["dir/"], ["a", "b"]],
+    ],
+)
+def test_append_several_files(tmp_path, sessions):
+    # every session makes a folder, a name with a trailing slash is a directory
+    target = tmp_path / "target.7z"
+    expected = {}
+    for i, names in enumerate(sessions):
+        with py7zr.SevenZipFile(target, "a" if i else "w") as archive:
+            for name in names:
+                if name.endswith("/"):
+                    archive.write(tmp_path, name)
+                else:
+                    expected[name] = name.encode() * (len(expected) + 1)
+                    archive.writestr(expected[name], name)
+    #
+    p7zip_test(target)
+    libarchive_extract(target, tmp_path / "tgt2")
+    #
+    with py7zr.SevenZipFile(target, "r") as archive:
+        archive.extractall(path=tmp_path / "tgt")
+    for name, data in expected.items():
+        assert tmp_path.joinpath("tgt", name).read_bytes() == data
+        with py7zr.SevenZipFile(target, "r") as archive:
+            archive.extract(path=tmp_path / "one", targets=[name])
+        assert tmp_path.joinpath("one", name).read_bytes() == data
+
+
 @pytest.mark.files
 def test_compress_absolute_arcname(tmp_path):
     tmp_path.joinpath("src").mkdir()

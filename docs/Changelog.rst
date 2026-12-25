@@ -21,6 +21,10 @@ Fixed
 -----
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- Appending two or more files to an archive whose folders hold one file each no
+  longer writes wrong file sizes or raises ``IndexError``. (#404, #505)
+- Extract the right data from archives with several folders when a directory or an
+  empty file is listed inside a folder, or when a folder holds no file.
 
 Changed
 -------
