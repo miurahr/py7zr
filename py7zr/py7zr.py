@@ -523,7 +523,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
             while True:
                 try:
                     self.fp = open(file, filemode)
-                except OSError:
+                except OSError as e:
+                    # Append mode creates the file only when it is missing. Any other error
+                    # (e.g. a file that is not readable) must not fall back to "w+b"/"wb",
+                    # which would truncate the existing file.
+                    if mode == "a" and filemode == "r+b" and not isinstance(e, FileNotFoundError):
+                        raise
                     if filemode in modeDict:
                         filemode = modeDict[filemode]
                         continue
@@ -548,7 +553,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             if mode == "r":
                 self._real_get_contents(password)
                 self.fp.seek(self.pack_data_start)  # seek into start of payload and prepare worker to extract
-                self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+                self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp, self.max_extract_size)
             elif mode == "w":
                 self._prepare_write(filters, password)
             elif mode == "x":
@@ -559,7 +564,10 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self._real_get_contents(password)
                     self._prepare_append(filters, password)
                 except Bad7zFile:
-                    # Not an existing 7zip file, write instead
+                    # Only an empty file (or a missing one, which was created empty above)
+                    # becomes a new archive. Writing over any other file would destroy it.
+                    if not self._is_empty_file():
+                        raise
                     self._prepare_write(filters, password)
             else:
                 raise ValueError("Mode must be 'r', 'w', 'x', or 'a'")  # never come here
@@ -580,6 +588,19 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 self.close()
         else:
             self.close()
+
+    def _is_empty_file(self) -> bool:
+        """True when self.fp holds no data. A write-only handle (e.g. a new MultiVolume) counts as empty.
+
+        Any other error is raised: an existing file must never be treated as empty and overwritten.
+        """
+        self.fp.seek(0)
+        try:
+            empty = self.fp.read(1) == b""
+        except io.UnsupportedOperation:
+            return True
+        self.fp.seek(0)
+        return empty
 
     def _fpclose(self) -> None:
         if not self._filePassed:
@@ -879,7 +900,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         else:
             pos = self.pack_data_start
         self.fp.seek(pos)
-        self.worker = Worker(self.files, pos, self.header, self.mp)
+        self.worker = Worker(self.files, pos, self.header, self.mp, self.max_extract_size)
 
     def _prepare_write(self, filters, password):
         if password is not None and filters is None:
@@ -895,7 +916,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         self.pack_data_start = self.afterheader
         self.header = Header.build_header(filters, password)
         self.fp.seek(self.pack_data_start)
-        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp, self.max_extract_size)
 
     def _write_flush(self):
         if self.header is not None:
@@ -1561,7 +1582,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         """
         if self.mode == "r":
             self.fp.seek(self.pack_data_start)
-            self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+            self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp, self.max_extract_size)
             if self.header.main_streams is not None and self.header.main_streams.unpackinfo.numfolders > 0:
                 for i, folder in enumerate(self.header.main_streams.unpackinfo.folders):
                     folder.decompressor = None
@@ -1577,7 +1598,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             or ``None`` when the archive stores no packed-stream CRCs.
         """
         self.fp.seek(self.pack_data_start)
-        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp, self.max_extract_size)
         crcs: list[int] | None = self.header.main_streams.packinfo.crcs
         if crcs is None or len(crcs) == 0:
             return None
@@ -1602,7 +1623,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             all members are intact.
         """
         self.fp.seek(self.pack_data_start)
-        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp)
+        self.worker = Worker(self.files, self.pack_data_start, self.header, self.mp, self.max_extract_size)
         for f in self.files:
             self.worker.register_filelike(f.id, None)
         try:
@@ -1706,7 +1727,7 @@ class Worker:
     Extract worker class to invoke handler.
     """
 
-    def __init__(self, files, src_start: int, header, mp=False) -> None:
+    def __init__(self, files, src_start: int, header, mp=False, max_extract_size: int | None = None) -> None:
         self.target_filepath: dict[int, MemIO | pathlib.Path | None] = {}
         self.files = files
         self.src_start = src_start
@@ -1714,7 +1735,7 @@ class Worker:
         self.current_file_index = len(self.files)
         self.last_file_index = len(self.files) - 1
         self._archive_failed = False
-        self.max_extract_size: int | None = None
+        self.max_extract_size: int | None = max_extract_size
         self._total_extracted: int = 0
         if mp:
             self.concurrent: type[Thread | Process] = Process

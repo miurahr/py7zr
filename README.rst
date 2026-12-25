@@ -381,7 +381,7 @@ There are several dependencies to support algorithms and CLI expressions.
 ===================== ===============================
 Package               Purpose
 ===================== ===============================
-`PyCryptodome`_      7zAES encryption
+`PyCryptodome`_       7zAES encryption
 `backports.zstd`      ZStandard compression for Python before 3.14
 `PyPPMd`_             PPMd compression
 `Brotli`_             Brotli compression (CPython)

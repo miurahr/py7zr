@@ -519,18 +519,20 @@ class Folder:
             self.coders.append(c)
         num_bindpairs = totalout - 1
         for i in range(num_bindpairs):
-            self.bindpairs.append(
-                Bond(
-                    read_uint64(file),
-                    read_uint64(file),
-                )
+            bond = Bond(
+                read_uint64(file),
+                read_uint64(file),
             )
+            if bond.incoder >= totalin or bond.outcoder >= totalout:
+                raise Bad7zFile("folder bind pair refers to a stream that does not exist")
+            self.bindpairs.append(bond)
         num_packedstreams = totalin - num_bindpairs
         if num_packedstreams < 1:
             raise Bad7zFile("folder declares %d packed streams" % num_packedstreams)
         if num_packedstreams == 1:
+            bound_in = {bond.incoder for bond in self.bindpairs}
             for i in range(totalin):
-                if self._find_in_bin_pair(i) < 0:  # there is no in_bin_pair
+                if i not in bound_in:  # there is no in_bin_pair
                     self.packed_indices.append(i)
         else:
             for i in range(num_packedstreams):
@@ -590,8 +592,9 @@ class Folder:
     def get_unpack_size(self) -> int:
         if self.unpacksizes is None:
             return 0
+        bound_out = {bond.outcoder for bond in self.bindpairs}
         for i in range(len(self.unpacksizes) - 1, -1, -1):
-            if self._find_out_bin_pair(i) < 0:
+            if i not in bound_out:
                 return self.unpacksizes[i]
         return self.unpacksizes[-1]
 
