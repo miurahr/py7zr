@@ -541,3 +541,40 @@ The archive is encrypted but password is not given. FAILED.
     cli.run(["t", arcfile])
     out, err = capsys.readouterr()
     assert out == expected
+
+
+def _make_archive(path, size=1000):
+    with py7zr.SevenZipFile(path, "w") as z:
+        z.writestr(b"\0" * size, "a.bin")
+        z.writestr(b"\0" * size, "b.bin")
+
+
+@pytest.mark.cli
+def test_cli_test_max_extract_size(capsys, tmp_path):
+    arcfile = str(tmp_path / "data.7z")
+    _make_archive(arcfile)
+    cli = py7zr.cli.Cli()
+    assert cli.run(["t", "--max-extract-size", "500", arcfile]) == 1
+    out, err = capsys.readouterr()
+    assert out.endswith("Decompressed size exceeds the limit. ABORT.\n")
+    assert cli.run(["t", "--max-extract-size", "1k", arcfile]) == 1
+    assert cli.run(["t", "--max-extract-size", "2k", arcfile]) == 0
+
+
+@pytest.mark.cli
+def test_cli_extract_max_extract_size(capsys, tmp_path):
+    arcfile = str(tmp_path / "data.7z")
+    _make_archive(arcfile)
+    cli = py7zr.cli.Cli()
+    assert cli.run(["x", "--max-extract-size", "500", arcfile, str(tmp_path / "out1")]) == 1
+    out, err = capsys.readouterr()
+    assert "Extracted size exceeds the limit. ABORT." in out
+    assert cli.run(["x", "--max-extract-size", "1m", arcfile, str(tmp_path / "out2")]) == 0
+    assert (tmp_path / "out2" / "b.bin").stat().st_size == 1000
+
+
+@pytest.mark.cli
+def test_cli_max_extract_size_invalid(capsys, tmp_path):
+    cli = py7zr.cli.Cli()
+    with pytest.raises(SystemExit):
+        cli.run(["t", "--max-extract-size", "lots", "dummy.7z"])

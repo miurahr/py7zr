@@ -94,6 +94,20 @@ def test_archiveinfo_7zaes_lzma():
 
 
 @pytest.mark.files
+def test_archiveinfo_lzma2_delta():
+    with py7zr.SevenZipFile(os.path.join(testdata_path, "lzma2delta_1.7z"), "r") as ar:
+        ai = ar.archiveinfo()
+        assert ai.method_names == ["LZMA2", "DELTA"]
+
+
+@pytest.mark.files
+def test_archiveinfo_brotli():
+    with py7zr.SevenZipFile(os.path.join(testdata_path, "zstdmt-brotli.7z"), "r") as ar:
+        ai = ar.archiveinfo()
+        assert ai.method_names == ["Brotli"]
+
+
+@pytest.mark.files
 def test_archivetest_deflate():
     with py7zr.SevenZipFile(os.path.join(testdata_path, "deflate.7z"), "r") as ar:
         assert ar.testzip() is None
