@@ -9,12 +9,15 @@ All notable changes to this project will be documented in this file.
 `Unreleased`_
 =============
 
+Added
+-----
+- Add CLI option ``--max-extract-size`` to protect from an unwanted extracted size
+
 Fixed
 -----
 - Fix extraction of archives that chain a BCJ filter with PPMd, LZMA1 or BZip2 and have
   very short members, and never ask the PPMd decoder for more data than its stream
   holds. (#762)
-
 
 `v1.1.5`_
 =========
@@ -38,6 +41,8 @@ Added
 
 Fixed
 -----
+- ``ArchiveInfo.method_names`` and the CLI ``Method`` line now include the Delta
+  filter and Brotli, which were silently left out.
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
 
