@@ -620,6 +620,7 @@ class SevenZipDecompressor:
         self.consumed: int = 0
         self.crc = crc
         self.digest: int = 0
+        self.delivered: int = 0
         if blocksize:
             self.block_size: int = blocksize
         else:
@@ -653,15 +654,7 @@ class SevenZipDecompressor:
                     self.methods_map[bcj_index] = False
                     break
         self.chain: list[bz2.BZ2Decompressor | lzma.LZMADecompressor | ISevenZipDecompressor] = []
-        self._unpacksizes: list[int] = []
         self.input_size = self.input_size
-        shift = 0
-        prev = False
-        for i, r in enumerate(self.methods_map):
-            shift += 1 if r and prev else 0
-            prev = r
-            self._unpacksizes.append(unpacksizes[i - shift])
-        self._unpacked = [0 for _ in range(len(self._unpacksizes))]
         self.consumed = 0
         self._unused = bytearray()
         self._buf = bytearray()
@@ -688,11 +681,16 @@ class SevenZipDecompressor:
                         self.chain.append(self._get_alternative_decompressor(coders[i], unpacksizes[i], password))
         else:
             raise UnsupportedCompressionMethodError(coders, "Combination order of methods is not supported.")
+        # Only trailing native coders share a decompressor, and it produces the last size.
+        self._unpacksizes: list[int] = [*unpacksizes[: len(self.chain) - 1], unpacksizes[-1]]
+        self._unpacked = [0] * len(self.chain)
 
     def _decompress(self, data, max_length: int):
         for i, decompressor in enumerate(self.chain):
             if self._unpacked[i] < self._unpacksizes[i]:
-                data = decompressor.decompress(data, max_length)
+                # A stage behind a BCJ filter can hold less than the caller still wants.
+                remaining = self._unpacksizes[i] - self._unpacked[i]
+                data = decompressor.decompress(data, min(max_length, remaining))
                 self._unpacked[i] += len(data)
             elif len(data) == 0:
                 data = b""
@@ -734,6 +732,7 @@ class SevenZipDecompressor:
                 res = self._buf[self._pos : self._pos + max_length]
                 self._pos += max_length
             else:
+                unpacked = sum(self._unpacked)
                 data = self._read_data(fp)
                 if len(self._unused) > 0:
                     tmp = self._decompress(self._unused + data, max_length)
@@ -745,6 +744,11 @@ class SevenZipDecompressor:
                     data = self._read_data(fp)
                     if data:
                         tmp = self._decompress(data, max_length)
+                for _ in range(8):  # a BCJ filter holds back fewer than 8 bytes
+                    if tmp or sum(self._unpacked) == unpacked:
+                        break
+                    unpacked = sum(self._unpacked)
+                    tmp = self._decompress(self._read_data(fp), max_length)
                 if current_buf_len + len(tmp) <= max_length:
                     res = self._buf[self._pos :] + tmp
                     self._buf = bytearray()
@@ -757,7 +761,13 @@ class SevenZipDecompressor:
             # all output is delivered, so read the rest of the packed input
             self.consumed += len(fp.read(min(self.input_size - self.consumed, self.block_size)))
         self.digest = calculate_crc32(res, self.digest)
+        self.delivered += len(res)
         return res
+
+    @property
+    def output_complete(self) -> bool:
+        """True once the whole folder output has passed through the digest."""
+        return self.delivered >= self.unpacksizes[-1]
 
     def check_crc(self):
         return self.crc == self.digest

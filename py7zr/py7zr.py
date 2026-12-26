@@ -1959,7 +1959,13 @@ class Worker:
         """
         for f in check_target:
             with NullIO() as ofp:
-                crc32 = self.decompress(fp, f.folder, ofp, f.uncompressed, f.compressed, src_end)
+                try:
+                    crc32 = self.decompress(fp, f.folder, ofp, f.uncompressed, f.compressed, src_end)
+                except CrcError as e:
+                    if e.args[2] is not None:
+                        raise
+                    # A folder CRC failure names no member: blame the one that ended the folder.
+                    raise CrcError(e.args[0], e.args[1], f.filename) from e
             if f.crc32 is not None and crc32 != f.crc32:
                 raise CrcError(crc32, f.crc32, f.filename)
 
@@ -2019,7 +2025,8 @@ class Worker:
                     decompressed_bytes = 0
             if out_remaining <= 0:
                 break
-        if fp.tell() >= src_end:
+        # The folder digest is only whole once all folder output is delivered, not when packed input runs out.
+        if fp.tell() >= src_end and decompressor.output_complete:
             if decompressor.crc is not None and not decompressor.check_crc():
                 raise CrcError(decompressor.crc, decompressor.digest, None)
         return crc32
