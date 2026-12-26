@@ -36,6 +36,20 @@ def test_get_sanitized_output_path_2(tmp_path):
     assert expected == get_sanitized_output_path(good_path, tmp_path)
 
 
+@pytest.mark.misc
+@pytest.mark.timeout(30)
+def test_wrong_password_does_not_hang(tmp_path):
+    # the wrong key decrypts to an LZMA stream that runs out of input
+    # before the declared size; extraction used to loop forever (#536)
+    path = os.path.join(testdata_path, "wrong_password_stall.7z")
+    with SevenZipFile(path, password="wrong") as archive:
+        with pytest.raises(Bad7zFile):
+            archive.extractall(path=tmp_path)
+    with SevenZipFile(path, password="secret") as archive:
+        archive.extractall(path=tmp_path)
+    assert tmp_path.joinpath("a.bin").read_bytes() == b"py7zr " * 40 + bytes(range(256))
+
+
 @pytest.mark.security
 def test_extract_path_traversal_attack(tmp_path):
     my_filters = [
