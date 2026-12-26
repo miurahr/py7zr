@@ -47,6 +47,11 @@ files to disk. For each regular file or symbolic link in the archive it calls
 the factory's ``create`` method with the output file name, and writes the
 member's data to the returned object. Directories and special files are skipped.
 
+For a symbolic link the data is the link target. To tell links from regular
+files, override the optional :meth:`py7zr.WriterFactory.create_symlink` method.
+It is then called with the output file name and the link target, instead of
+``create``.
+
 The object returned by ``create`` must implement the :class:`py7zr.Py7zIO`
 interface, which is similar to Python's standard :class:`typing.BinaryIO`
 with an additional ``size`` method:

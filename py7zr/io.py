@@ -161,6 +161,26 @@ class WriterFactory(ABC):
         """
         pass
 
+    def create_symlink(self, filename: str, target: str) -> None:
+        """Handle the symbolic link member *filename*, which points to *target*.
+
+        Overriding this method is optional. When it is not overridden,
+        :meth:`create` is called for symbolic links too, and the link target is
+        written to the returned object as if it were file data.
+
+        A link that points outside of the output directory, or whose target is
+        longer than any path can be, is rejected with
+        :class:`py7zr.Bad7zFile` before this method is called. Links extracted
+        earlier are followed in that check only when they exist on disk at
+        their *filename*, so check *target* yourself if you create the links
+        somewhere else.
+
+        :param filename: The member's output path, using ``/`` as separator.
+        :param target: The link target as stored in the archive, usually
+            relative to the directory of *filename*.
+        """
+        raise NotImplementedError
+
 
 class HashIOFactory(WriterFactory):
     def __init__(self):
@@ -267,6 +287,15 @@ class MemIO:
         else:
             self._buf.seek(0)
         return self
+
+    @property
+    def supports_symlink(self) -> bool:
+        """True if the factory overrides :meth:`WriterFactory.create_symlink`."""
+        method = getattr(type(self.factory), "create_symlink", None)
+        return method is not None and method is not WriterFactory.create_symlink
+
+    def symlink_to(self, target: str) -> None:
+        self.factory.create_symlink(self.fname, target)
 
     @property
     def parent(self):

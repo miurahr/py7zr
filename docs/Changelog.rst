@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 Added
 -----
 - Add CLI option ``--max-extract-size`` to protect from an unwanted extracted size
+- Add optional ``WriterFactory.create_symlink`` method, called with the name and
+  the target of a symbolic link when extracting with a *factory*. (#664)
 
 Fixed
 -----

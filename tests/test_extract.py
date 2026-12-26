@@ -721,6 +721,40 @@ def test_py7zio_close_not_called_on_crc_error():
 
 
 @pytest.mark.files
+def test_extract_symlink_factory_default():
+    """Factories without create_symlink get the link target as file data, see issue #664."""
+    factory = py7zr.io.BytesIOFactory(limit=1024)
+    with py7zr.SevenZipFile(testdata_path.joinpath("symlink.7z")) as archive:
+        archive.extractall(factory=factory)
+    assert factory.get("lib/libabc.so").read() == b"libabc.so.1"
+    assert factory.get("lib64").read() == b"lib"
+
+
+@pytest.mark.files
+@pytest.mark.parametrize("with_path", [False, True])
+def test_extract_symlink_factory_create_symlink(tmp_path, with_path):
+    class SymlinkFactory(py7zr.io.BytesIOFactory):
+        def __init__(self):
+            super().__init__(limit=1024)
+            self.links = {}
+
+        def create_symlink(self, filename, target):
+            self.links[filename] = target
+
+    factory = SymlinkFactory()
+    with py7zr.SevenZipFile(testdata_path.joinpath("symlink.7z")) as archive:
+        archive.extractall(path=tmp_path if with_path else None, factory=factory)
+    prefix = tmp_path.as_posix() + "/" if with_path else ""
+    assert factory.links == {
+        prefix + "lib/libabc.so": "libabc.so.1",
+        prefix + "lib/libabc.so.1": "libabc.so.1.2",
+        prefix + "lib/libabc.so.1.2": "libabc.so.1.2.3",
+        prefix + "lib64": "lib",
+    }
+    assert list(factory.products) == [prefix + "lib/libabc.so.1.2.3"]
+
+
+@pytest.mark.files
 def test_extract_lzma2delta(tmp_path):
     with py7zr.SevenZipFile(testdata_path.joinpath("lzma2delta_1.7z").open("rb")) as archive:
         archive.extractall(path=tmp_path)
