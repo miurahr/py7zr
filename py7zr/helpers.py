@@ -281,7 +281,7 @@ def readlink(path: str | pathlib.Path, *, dir_fd=None) -> str | pathlib.Path:
     When called with Path object, return also Path object.
     When called with path argument as bytes, return result as a bytes.
     """
-    if not os.path.exists(str(path)):
+    if not os.path.lexists(str(path)):
         raise OSError(22, "Invalid argument", path)
 
     if isinstance(path, pathlib.Path):

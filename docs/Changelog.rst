@@ -49,6 +49,8 @@ Fixed
   filter and Brotli, which were silently left out.
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- Archive a symbolic link whose target does not exist, instead of failing with
+  ``OSError: [Errno 22] Invalid argument``.
 
 Changed
 -------
