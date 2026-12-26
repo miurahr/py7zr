@@ -242,7 +242,7 @@ class ArchiveTimestamp(int):
     """Windows FILETIME timestamp."""
 
     def __repr__(self):
-        return f"{type(self).__name__}({self})"
+        return f"{type(self).__name__}({self:d})"
 
     def __index__(self):
         return self.__int__()
