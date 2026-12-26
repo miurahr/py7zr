@@ -27,6 +27,8 @@ Fixed
   that cannot be opened for reading raises its ``OSError`` instead of being
   truncated, and a read error while checking whether the file is empty is
   raised as well. (#780)
+- Accept a volume size without a unit suffix in the ``c`` command ``-v`` option,
+  such as ``-v 1000``.
 
 `v1.1.5`_
 =========
