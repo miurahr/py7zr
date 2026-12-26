@@ -1256,3 +1256,14 @@ def test_empty_stream(tmp_path):
     assert archive.header.files_info.files[0]["uncompressed"] == 0
     archive.close()
     p7zip_test(tmp_path / "test.7z")
+
+
+@pytest.mark.basic
+def test_unsupported_filter_combination_close(tmp_path):
+    target = tmp_path / "target.7z"
+    filters = [{"id": py7zr.FILTER_DELTA}, {"id": py7zr.FILTER_DEFLATE}]
+    with pytest.raises(py7zr.UnsupportedCompressionMethodError):
+        with py7zr.SevenZipFile(target, "w", filters=filters) as archive:
+            archive.writestr(b"data", "data.txt")
+    with py7zr.SevenZipFile(target, "r") as archive:
+        assert archive.getnames() == []

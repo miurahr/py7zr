@@ -54,6 +54,9 @@ Fixed
   filter and Brotli, which were silently left out.
 - Recursive extraction selects only the requested paths and their descendants,
   excluding sibling paths that share the same name prefix.
+- Closing an archive after ``write``/``writestr`` rejected an unsupported filter
+  combination no longer raises ``AttributeError`` over the original
+  ``UnsupportedCompressionMethodError``.
 
 Changed
 -------
