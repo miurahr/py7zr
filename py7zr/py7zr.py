@@ -712,6 +712,9 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     else:
                         file_info["filename"] = "contents"
             self.files.append(file_info)
+        if folders and pstat.outstreams < sum(subinfo.num_unpackstreams_folders):
+            # Some folder output belongs to no member, so it would be neither extracted nor checked.
+            raise Bad7zFile("fewer members than substreams in the header")
         if not self.password_protected and self.header.main_streams is not None:
             # Check specified coders have a crypt method or not.
             self.password_protected = any(

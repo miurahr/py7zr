@@ -1,5 +1,6 @@
 # Security protection test cases
 import ctypes
+import io
 import os
 import pathlib
 import sys
@@ -9,6 +10,7 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from py7zr import SevenZipFile
+from py7zr.archiveinfo import Header
 from py7zr.exceptions import Bad7zFile
 from py7zr.helpers import check_archive_path, get_sanitized_output_path, is_path_valid
 from py7zr.properties import FILTER_LZMA2, PRESET_DEFAULT
@@ -751,3 +753,45 @@ def test_get_sanitized_output_path_rejects_dotdot_component(tmp_path, monkeypatc
     # the path=None branch must return a *relative*, normalized name (writer factory keys)
     assert get_sanitized_output_path("./dir/file.txt", None) == pathlib.Path("dir/file.txt")
     assert get_sanitized_output_path("./dir/file.txt", tmp_path) == tmp_path / "dir" / "file.txt"
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("two_folders", [False, True], ids=["one_folder", "two_folders"])
+def test_reject_header_with_unlisted_substream(monkeypatch, two_folders):
+    # The header declares two substreams but lists one member, so nothing would check the other one.
+    write = Header.write
+
+    def write_without_last_member(self, *args, **kwargs):
+        self.files_info.files.pop()
+        return write(self, *args, **kwargs)
+
+    buf = io.BytesIO()
+    with SevenZipFile(buf, "w") as archive:
+        archive.writestr(b"a", "a.txt")
+        if not two_folders:
+            archive.writestr(b"b", "b.txt")
+            monkeypatch.setattr(Header, "write", write_without_last_member)
+    if two_folders:
+        buf.seek(0)
+        with SevenZipFile(buf, "a") as archive:
+            archive.writestr(b"b", "b.txt")
+            monkeypatch.setattr(Header, "write", write_without_last_member)
+    buf.seek(0)
+    with pytest.raises(Bad7zFile, match="fewer members than substreams"):
+        SevenZipFile(buf, "r")
+
+
+@pytest.mark.basic
+def test_accept_header_with_empty_members(tmp_path):
+    # Empty files and directories have no substream, so they must not count as listed ones.
+    tmp_path.joinpath("dir").mkdir()
+    buf = io.BytesIO()
+    with SevenZipFile(buf, "w") as archive:
+        archive.write(tmp_path.joinpath("dir"), "dir")
+        archive.writestr(b"a", "a.txt")
+        archive.writestr(b"", "empty.txt")
+        archive.writestr(b"b", "b.txt")
+    buf.seek(0)
+    with SevenZipFile(buf, "r") as archive:
+        assert archive.getnames() == ["dir", "a.txt", "empty.txt", "b.txt"]
+        assert archive.testzip() is None

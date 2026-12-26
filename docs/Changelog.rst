@@ -22,6 +22,8 @@ Fixed
   that cannot be opened for reading raises its ``OSError`` instead of being
   truncated, and a read error while checking whether the file is empty is
   raised as well. (#780)
+- Opening an archive whose header lists fewer members than it declares substreams
+  raises ``Bad7zFile``. The unlisted data was neither extracted nor checked.
 
 `v1.1.5`_
 =========
