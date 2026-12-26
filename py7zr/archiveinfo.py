@@ -474,7 +474,7 @@ class Folder:
         # compress/decompress objects
         self.decompressor: SevenZipDecompressor | None = None
         self.compressor: SevenZipCompressor | None = None
-        self.files = None
+        self.files: list[Any] = []
         # encryption
         self.password: str | None = None
 
@@ -711,8 +711,7 @@ class SubstreamsInfo:
     :ivar digests: List of CRC-32 values for each substream.
     :ivar digestsdefined: List of booleans indicating whether a CRC is
         defined for each substream.
-    :ivar unpacksizes: List of unpacked sizes for each substream, or ``None``
-        if all substreams have equal sizes.
+    :ivar unpacksizes: List of unpacked sizes for each substream.
     :ivar num_unpackstreams_folders: List of substream counts per folder.
         A value of 1 means the folder contains a single file; a value greater
         than 1 means the folder is solid.
@@ -756,6 +755,8 @@ class SubstreamsInfo:
         if pid == PROPERTY.SIZE:
             self.unpacksizes = []
             for i in range(len(self.num_unpackstreams_folders)):
+                if self.num_unpackstreams_folders[i] == 0:
+                    continue
                 totalsize = 0  # type: int
                 for j in range(1, self.num_unpackstreams_folders[i]):
                     size = read_uint64(file)
@@ -763,6 +764,9 @@ class SubstreamsInfo:
                     totalsize += size
                 self.unpacksizes.append(folders[i].get_unpack_size() - totalsize)
             pid = file.read(1)
+        else:
+            # SIZE is omitted when no folder has more than one substream
+            self.unpacksizes = [f.get_unpack_size() for f, n in zip(folders, self.num_unpackstreams_folders) if n > 0]
         num_digests = 0
         num_digests_total = 0
         for i in range(numfolders):
