@@ -39,6 +39,7 @@ import re
 import stat
 import sys
 import time
+from bisect import bisect_left
 from collections.abc import Collection
 from dataclasses import dataclass
 from multiprocessing import Process
@@ -63,6 +64,7 @@ from py7zr.exceptions import (
 )
 from py7zr.helpers import (
     ArchiveTimestamp,
+    _sanitize_member_name,
     calculate_crc32,
     check_archive_path,
     filetime_to_dt,
@@ -785,7 +787,33 @@ class SevenZipFile(contextlib.AbstractContextManager):
         if targets is not None:
             # faster lookups
             targets = set(targets)
-        fnames: dict[str, int] = {}  # check duplicated filename in one archive?
+        fnames: dict[str | pathlib.PurePath, int] = {}
+
+        # Reserve the spellings used by the output sink, not the archive's raw names.
+        # Factory keys are exact strings; filesystem paths use native path comparison.
+        def reservation_key(name: pathlib.PurePath) -> str | pathlib.PurePath:
+            return name.as_posix() if writer_factory is not None else name
+
+        reserved_names: set[str | pathlib.PurePath] = set()
+        for f in self.files:
+            try:
+                name = pathlib.PurePath(_sanitize_member_name(f.filename))
+            except Bad7zFile:
+                # Invalid unselected names must not prevent extraction. Selected
+                # names still undergo the original containment check below.
+                continue
+            reserved_names.add(reservation_key(name))
+        # Filesystem descendants sort immediately after their ancestor. Keep
+        # only complete literal paths rather than materializing every prefix.
+        reserved_paths = sorted(name for name in reserved_names if isinstance(name, pathlib.PurePath))
+
+        def is_reserved_parent(candidate: pathlib.PurePath) -> bool:
+            index = bisect_left(reserved_paths, candidate)
+            if index == len(reserved_paths):
+                return False
+            prefix = reserved_paths[index].parts[: len(candidate.parts)]
+            return pathlib.PurePath(*prefix) == candidate
+
         self.q.put(("pre", None, None))
         for f in self.files:
             if targets is not None and recursive is False:
@@ -797,16 +825,22 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self.worker.register_filelike(f.id, None)
                     continue
 
-            # When archive has a multiple files which have same name
-            # To guarantee order of archive, multi-thread decompression becomes off.
-            # Currently always overwrite by latter archives.
-            # TODO: provide option to select overwrite or skip.
-            if f.filename not in fnames:
+            # Keep each duplicate member under a distinct name without
+            # overwriting explicitly named members later in the archive.
+            name = pathlib.PurePath(_sanitize_member_name(f.filename))
+            duplicate_key = reservation_key(name)
+            if duplicate_key not in fnames:
                 outname = f.filename
-                fnames[f.filename] = 0
+                fnames[duplicate_key] = 0
             else:
-                outname = f"{f.filename}_{fnames[f.filename]}"
-                fnames[f.filename] += 1
+                while True:
+                    outname = f"{name}_{fnames[duplicate_key]}"
+                    fnames[duplicate_key] += 1
+                    candidate = pathlib.PurePath(_sanitize_member_name(outname))
+                    key = reservation_key(candidate)
+                    if key not in reserved_names and not is_reserved_parent(candidate):
+                        reserved_names.add(key)
+                        break
             if path is None or path.is_absolute():
                 outfilename = get_sanitized_output_path(outname, path)
             else:
