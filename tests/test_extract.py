@@ -569,6 +569,36 @@ def test_duplicate_member_names_avoid_existing_suffixes(tmp_path, use_factory, r
 
 
 @pytest.mark.files
+@pytest.mark.parametrize("use_factory", [False, True])
+@pytest.mark.parametrize("literal", ["./asset_1", "asset_1/child"])
+@pytest.mark.parametrize("literal_first", [False, True])
+def test_duplicate_member_names_avoid_output_path_collisions(tmp_path, use_factory, literal, literal_first):
+    archive_path = tmp_path / "duplicates.7z"
+    members = [("asset", b"first"), ("asset", b"second"), ("asset_0", b"unselected")]
+    entry = (literal, b"literal")
+    members = [entry] + members if literal_first else members + [entry]
+
+    with py7zr.SevenZipFile(archive_path, "w") as archive:
+        for name, data in members:
+            archive.writestr(data, name)
+            # writestr normalizes paths, but other writers may preserve "./".
+            archive.header.files_info.files[-1]["filename"] = name
+
+    duplicate_name = "asset_1" if use_factory and literal.endswith("/child") else "asset_2"
+    expected = {"asset": b"first", duplicate_name: b"second", literal.removeprefix("./"): b"literal"}
+    with py7zr.SevenZipFile(archive_path, "r") as archive:
+        if use_factory:
+            factory = py7zr.io.BytesIOFactory(1024)
+            archive.extract(targets=["asset", literal], factory=factory)
+            actual = {name: product.read() for name, product in factory.products.items()}
+        else:
+            output = tmp_path / "output"
+            archive.extract(path=output, targets=["asset", literal])
+            actual = {file.relative_to(output).as_posix(): file.read_bytes() for file in output.rglob("*") if file.is_file()}
+    assert actual == expected
+
+
+@pytest.mark.files
 def test_multiblock(tmp_path):
     archive = py7zr.SevenZipFile(testdata_path.joinpath("mblock_1.7z").open(mode="rb"))
     archive.extractall(path=tmp_path)

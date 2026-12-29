@@ -63,6 +63,7 @@ from py7zr.exceptions import (
 )
 from py7zr.helpers import (
     ArchiveTimestamp,
+    _sanitize_member_name,
     calculate_crc32,
     check_archive_path,
     filetime_to_dt,
@@ -786,7 +787,24 @@ class SevenZipFile(contextlib.AbstractContextManager):
             # faster lookups
             targets = set(targets)
         fnames: dict[str, int] = {}
-        reserved_names = {f.filename for f in self.files}
+
+        # Reserve the spellings used by the output sink, not the archive's raw names.
+        # Factory keys are exact strings; filesystem paths use native path comparison.
+        def reservation_key(name: pathlib.PurePath) -> str | pathlib.PurePath:
+            return name.as_posix() if writer_factory is not None else name
+
+        reserved_names: set[str | pathlib.PurePath] = set()
+        for f in self.files:
+            try:
+                name = pathlib.PurePath(_sanitize_member_name(f.filename))
+            except Bad7zFile:
+                # Invalid unselected names must not prevent extraction. Selected
+                # names still undergo the original containment check below.
+                continue
+            reserved_names.add(reservation_key(name))
+            if writer_factory is None:
+                # A generated file name must not block an archive member's parent.
+                reserved_names.update(name.parents)
         self.q.put(("pre", None, None))
         for f in self.files:
             if targets is not None and recursive is False:
@@ -807,8 +825,9 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 while True:
                     outname = f"{f.filename}_{fnames[f.filename]}"
                     fnames[f.filename] += 1
-                    if outname not in reserved_names:
-                        reserved_names.add(outname)
+                    key = reservation_key(pathlib.PurePath(_sanitize_member_name(outname)))
+                    if key not in reserved_names:
+                        reserved_names.add(key)
                         break
             if path is None or path.is_absolute():
                 outfilename = get_sanitized_output_path(outname, path)
