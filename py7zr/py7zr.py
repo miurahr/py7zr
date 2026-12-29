@@ -785,7 +785,8 @@ class SevenZipFile(contextlib.AbstractContextManager):
         if targets is not None:
             # faster lookups
             targets = set(targets)
-        fnames: dict[str, int] = {}  # check duplicated filename in one archive?
+        fnames: dict[str, int] = {}
+        reserved_names = {f.filename for f in self.files}
         self.q.put(("pre", None, None))
         for f in self.files:
             if targets is not None and recursive is False:
@@ -797,16 +798,18 @@ class SevenZipFile(contextlib.AbstractContextManager):
                     self.worker.register_filelike(f.id, None)
                     continue
 
-            # When archive has a multiple files which have same name
-            # To guarantee order of archive, multi-thread decompression becomes off.
-            # Currently always overwrite by latter archives.
-            # TODO: provide option to select overwrite or skip.
+            # Keep each duplicate member under a distinct name without
+            # overwriting explicitly named members later in the archive.
             if f.filename not in fnames:
                 outname = f.filename
                 fnames[f.filename] = 0
             else:
-                outname = f"{f.filename}_{fnames[f.filename]}"
-                fnames[f.filename] += 1
+                while True:
+                    outname = f"{f.filename}_{fnames[f.filename]}"
+                    fnames[f.filename] += 1
+                    if outname not in reserved_names:
+                        reserved_names.add(outname)
+                        break
             if path is None or path.is_absolute():
                 outfilename = get_sanitized_output_path(outname, path)
             else:

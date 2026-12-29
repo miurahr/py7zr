@@ -537,6 +537,38 @@ def test_github_14_multi_mem():
 
 
 @pytest.mark.files
+@pytest.mark.parametrize("use_factory", [False, True])
+@pytest.mark.parametrize("reserved_first", [False, True])
+def test_duplicate_member_names_avoid_existing_suffixes(tmp_path, use_factory, reserved_first):
+    archive_path = tmp_path / "duplicates.7z"
+    duplicate_members = [("asset", b"first"), ("asset", b"second"), ("asset", b"third")]
+    reserved_members = [("asset_0", b"literal zero"), ("asset_1", b"literal one")]
+    members = reserved_members + duplicate_members if reserved_first else duplicate_members + reserved_members
+
+    with py7zr.SevenZipFile(archive_path, "w") as archive:
+        for name, data in members:
+            archive.writestr(data, name)
+
+    expected = {
+        "asset": b"first",
+        "asset_0": b"literal zero",
+        "asset_1": b"literal one",
+        "asset_2": b"second",
+        "asset_3": b"third",
+    }
+    with py7zr.SevenZipFile(archive_path, "r") as archive:
+        if use_factory:
+            factory = py7zr.io.BytesIOFactory(1024)
+            archive.extractall(factory=factory)
+            actual = {name: product.read() for name, product in factory.products.items()}
+        else:
+            output = tmp_path / "output"
+            archive.extractall(path=output)
+            actual = {file.name: file.read_bytes() for file in output.iterdir()}
+    assert actual == expected
+
+
+@pytest.mark.files
 def test_multiblock(tmp_path):
     archive = py7zr.SevenZipFile(testdata_path.joinpath("mblock_1.7z").open(mode="rb"))
     archive.extractall(path=tmp_path)
