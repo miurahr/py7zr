@@ -39,6 +39,7 @@ import re
 import stat
 import sys
 import time
+from bisect import bisect_left
 from collections.abc import Collection
 from dataclasses import dataclass
 from multiprocessing import Process
@@ -786,7 +787,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
         if targets is not None:
             # faster lookups
             targets = set(targets)
-        fnames: dict[str, int] = {}
+        fnames: dict[str | pathlib.PurePath, int] = {}
 
         # Reserve the spellings used by the output sink, not the archive's raw names.
         # Factory keys are exact strings; filesystem paths use native path comparison.
@@ -802,9 +803,17 @@ class SevenZipFile(contextlib.AbstractContextManager):
                 # names still undergo the original containment check below.
                 continue
             reserved_names.add(reservation_key(name))
-            if writer_factory is None:
-                # A generated file name must not block an archive member's parent.
-                reserved_names.update(name.parents)
+        # Filesystem descendants sort immediately after their ancestor. Keep
+        # only complete literal paths rather than materializing every prefix.
+        reserved_paths = sorted(name for name in reserved_names if isinstance(name, pathlib.PurePath))
+
+        def is_reserved_parent(candidate: pathlib.PurePath) -> bool:
+            index = bisect_left(reserved_paths, candidate)
+            if index == len(reserved_paths):
+                return False
+            prefix = reserved_paths[index].parts[: len(candidate.parts)]
+            return pathlib.PurePath(*prefix) == candidate
+
         self.q.put(("pre", None, None))
         for f in self.files:
             if targets is not None and recursive is False:
@@ -818,15 +827,18 @@ class SevenZipFile(contextlib.AbstractContextManager):
 
             # Keep each duplicate member under a distinct name without
             # overwriting explicitly named members later in the archive.
-            if f.filename not in fnames:
+            name = pathlib.PurePath(_sanitize_member_name(f.filename))
+            duplicate_key = reservation_key(name)
+            if duplicate_key not in fnames:
                 outname = f.filename
-                fnames[f.filename] = 0
+                fnames[duplicate_key] = 0
             else:
                 while True:
-                    outname = f"{f.filename}_{fnames[f.filename]}"
-                    fnames[f.filename] += 1
-                    key = reservation_key(pathlib.PurePath(_sanitize_member_name(outname)))
-                    if key not in reserved_names:
+                    outname = f"{name}_{fnames[duplicate_key]}"
+                    fnames[duplicate_key] += 1
+                    candidate = pathlib.PurePath(_sanitize_member_name(outname))
+                    key = reservation_key(candidate)
+                    if key not in reserved_names and not is_reserved_parent(candidate):
                         reserved_names.add(key)
                         break
             if path is None or path.is_absolute():

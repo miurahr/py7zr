@@ -570,7 +570,7 @@ def test_duplicate_member_names_avoid_existing_suffixes(tmp_path, use_factory, r
 
 @pytest.mark.files
 @pytest.mark.parametrize("use_factory", [False, True])
-@pytest.mark.parametrize("literal", ["./asset_1", "asset_1/child"])
+@pytest.mark.parametrize("literal", ["./asset_1", "asset_1/child", "asset_1/child/grandchild", "asset_1-sibling/child"])
 @pytest.mark.parametrize("literal_first", [False, True])
 def test_duplicate_member_names_avoid_output_path_collisions(tmp_path, use_factory, literal, literal_first):
     archive_path = tmp_path / "duplicates.7z"
@@ -584,7 +584,8 @@ def test_duplicate_member_names_avoid_output_path_collisions(tmp_path, use_facto
             # writestr normalizes paths, but other writers may preserve "./".
             archive.header.files_info.files[-1]["filename"] = name
 
-    duplicate_name = "asset_1" if use_factory and literal.endswith("/child") else "asset_2"
+    is_parent = literal.startswith("asset_1/")
+    duplicate_name = "asset_1" if (use_factory and is_parent) or literal.startswith("asset_1-sibling/") else "asset_2"
     expected = {"asset": b"first", duplicate_name: b"second", literal.removeprefix("./"): b"literal"}
     with py7zr.SevenZipFile(archive_path, "r") as archive:
         if use_factory:
@@ -596,6 +597,55 @@ def test_duplicate_member_names_avoid_output_path_collisions(tmp_path, use_facto
             archive.extract(path=output, targets=["asset", literal])
             actual = {file.relative_to(output).as_posix(): file.read_bytes() for file in output.rglob("*") if file.is_file()}
     assert actual == expected
+
+
+@pytest.mark.files
+@pytest.mark.parametrize("use_factory", [False, True])
+@pytest.mark.parametrize("alias_first", [False, True])
+def test_duplicate_member_names_use_normalized_keys(tmp_path, use_factory, alias_first):
+    archive_path = tmp_path / "aliases.7z"
+    names = ["./asset", "asset"] if alias_first else ["asset", "./asset"]
+    members = [(names[0], b"first"), ("asset_0", b"literal"), (names[1], b"second"), ("asset", b"third")]
+
+    with py7zr.SevenZipFile(archive_path, "w") as archive:
+        for name, data in members:
+            archive.writestr(data, name)
+            archive.header.files_info.files[-1]["filename"] = name
+
+    with py7zr.SevenZipFile(archive_path, "r") as archive:
+        if use_factory:
+            factory = py7zr.io.BytesIOFactory(1024)
+            archive.extractall(factory=factory)
+            actual = {name: product.read() for name, product in factory.products.items()}
+        else:
+            output = tmp_path / "output"
+            archive.extractall(path=output)
+            actual = {file.name: file.read_bytes() for file in output.iterdir()}
+    assert actual == {"asset": b"first", "asset_0": b"literal", "asset_1": b"second", "asset_2": b"third"}
+
+
+@pytest.mark.files
+@pytest.mark.skipif(sys.implementation.name != "cpython", reason="Uses CPython allocation tracing")
+def test_deep_unselected_member_does_not_retain_all_parents(tmp_path):
+    import tracemalloc
+
+    if tracemalloc.is_tracing():
+        pytest.skip("Allocation tracing already active")
+    archive_path = tmp_path / "nested.7z"
+    name = "/".join(["nested"] * 1000 + ["leaf"])
+    with py7zr.SevenZipFile(archive_path, "w") as archive:
+        archive.writestr(b"data", "leaf")
+        archive.header.files_info.files[-1]["filename"] = name
+
+    with py7zr.SevenZipFile(archive_path, "r") as archive:
+        tracemalloc.start()
+        try:
+            archive.extract(path=tmp_path / "output", targets=[])
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    # No files are selected; metadata should not require a copy of every parent.
+    assert peak < 1024 * 1024
 
 
 @pytest.mark.files
