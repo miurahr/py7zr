@@ -17,6 +17,8 @@ Added
 
 Fixed
 -----
+- Fix ``RecursionError`` when a member timestamp (``ArchiveTimestamp``) is printed.
+  (#787)
 - Fix extraction of archives that chain a BCJ filter with PPMd, LZMA1 or BZip2 and have
   very short members, and never ask the PPMd decoder for more data than its stream
   holds. (#762)
