@@ -552,6 +552,7 @@ class SevenZipFile(contextlib.AbstractContextManager):
             raise TypeError(f"invalid file: {type(file)}")
         self.encoded_header_mode = True
         self.header_encryption = header_encryption
+        self._append_backup: list[tuple[int, bytes]] = []
         try:
             if mode == "r":
                 self._real_get_contents(password)
@@ -902,8 +903,33 @@ class SevenZipFile(contextlib.AbstractContextManager):
             pos = self.pack_data_start + self.header.main_streams.packinfo.packpositions[-1]
         else:
             pos = self.pack_data_start
+        # New data overwrites the old header, so keep a copy of all that will change for _undo_append().
+        self.fp.seek(0)
+        signature_header = self.fp.read(self.afterheader)
+        self.fp.seek(pos)
+        self._append_backup = [(pos, self.fp.read()), (0, signature_header)]
         self.fp.seek(pos)
         self.worker = Worker(self.files, pos, self.header, self.mp, self.max_extract_size)
+
+    def _undo_append(self) -> None:
+        """Put back what a failed append has overwritten, so that the archive is the same as before."""
+        backup, self._append_backup = self._append_backup, []
+        if not self._filePassed:
+            try:
+                self.fp.flush()
+            except OSError:
+                # After a write error (e.g. a full disk) the unwritten data stays in the buffer of self.fp, and
+                # any further use of self.fp fails again. Closing it drops that data, so go on with a duplicate.
+                failed_fp, self.fp = self.fp, open(os.dup(self.fp.fileno()), "r+b")
+                with contextlib.suppress(OSError):
+                    failed_fp.close()
+        for pos, data in backup:
+            self.fp.seek(pos)
+            self.fp.write(data)
+        pos, data = backup[0]
+        # Not every file object can be truncated. Data after the header does no harm.
+        with contextlib.suppress(io.UnsupportedOperation, NotImplementedError):
+            self.fp.truncate(pos + len(data))
 
     def _prepare_write(self, filters, password):
         if password is not None and filters is None:
@@ -1560,19 +1586,38 @@ class SevenZipFile(contextlib.AbstractContextManager):
         In write modes this compresses any buffered data and writes the
         archive header, so the archive is incomplete until :meth:`close` is
         called. Leaving a ``with`` block calls it automatically.
+
+        If reading or writing member data failed in append mode, or if finishing
+        the append fails here, the old header is put back. The members that were
+        already in the archive stay readable, and those added since are dropped.
         """
         if self.worker._archive_failed:
             # Compressor state and member metadata may be incomplete. Release
             # resources without trying to finalize an invalid archive.
             try:
-                self._fpclose()
+                if self._append_backup:
+                    self._undo_append()
             finally:
-                self._var_release()
+                try:
+                    self._fpclose()
+                finally:
+                    self._var_release()
             return
         if "r" in self.mode:
             self._stop_reporter(check=True)
         else:  # "w" | "x" | "a" in self.mode
-            self._write_flush()
+            try:
+                self._write_flush()
+                if self._append_backup:
+                    self.fp.flush()  # get write errors now, while the old archive can still be restored
+            except BaseException:
+                if self._append_backup:
+                    self.worker._archive_failed = True  # a second close() must not try to finalize again
+                    try:
+                        self._undo_append()
+                    finally:
+                        self._fpclose()
+                raise
 
         self._fpclose()
         self._var_release()

@@ -27,6 +27,9 @@ Fixed
   that cannot be opened for reading raises its ``OSError`` instead of being
   truncated, and a read error while checking whether the file is empty is
   raised as well. (#780)
+- A failed append no longer destroys the archive. When a source file cannot be read
+  or the disk is full, ``close()`` puts back the old header that the new data has
+  overwritten, and the members that were already in the archive stay readable.
 
 `v1.1.5`_
 =========

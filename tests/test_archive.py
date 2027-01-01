@@ -1,5 +1,6 @@
 import binascii
 import ctypes
+import errno
 import filecmp
 import hashlib
 import io
@@ -1206,6 +1207,83 @@ def test_compress_append_archive_w_zerofile(tmp_path):
     #
     with py7zr.SevenZipFile(target, "r") as arc:
         arc.extractall(path=tmp_path / "tgt")
+
+
+@pytest.mark.basic
+@pytest.mark.parametrize("kind", ["path", "file", "bytesio"])
+def test_append_read_error_keeps_archive(tmp_path, monkeypatch, kind):
+    class BrokenInput(io.BytesIO):
+        def read(self, size=-1):
+            raise OSError(errno.EIO, "input failed")
+
+    def no_free_descriptor(fd):
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    # The input can also fail because the process has no file descriptor left.
+    monkeypatch.setattr(os, "dup", no_free_descriptor)
+
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"old data", "old.txt")
+    before = target.read_bytes()
+
+    def append(file):
+        with pytest.raises(OSError, match="input failed"):
+            with py7zr.SevenZipFile(file, "a", filters=[{"id": py7zr.FILTER_COPY}]) as archive:
+                archive.writestr(bytes(1000000), "new.bin")
+                archive.writef(BrokenInput(b"data"), "broken.txt")
+
+    if kind == "path":
+        append(target)
+    elif kind == "file":
+        with target.open("r+b") as fp:
+            append(fp)
+    else:
+        bio = io.BytesIO(before)
+        append(bio)
+        target.write_bytes(bio.getvalue())
+    assert target.read_bytes() == before
+
+
+@pytest.mark.basic
+@pytest.mark.parametrize(
+    "size, free, explicit_close",
+    [
+        (1000000, 0, False),
+        (1000000, 500000, False),
+        (10, 0, False),  # the data fits in the file buffer, so the error comes when the archive is closed
+        (10, 10, False),
+        (10, 0, True),
+    ],
+)
+def test_append_disk_full_keeps_archive(tmp_path, monkeypatch, size, free, explicit_close):
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"old data", "old.txt")
+    before = target.read_bytes()
+
+    class FullDisk(io.FileIO):
+        """Write what fits and fail after that, as a full disk does."""
+
+        def write(self, data):
+            room = len(before) + free - self.tell()
+            if room <= 0:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return super().write(bytes(data)[:room])
+
+    def open_on_full_disk(file, mode):
+        if file == str(target):
+            return io.BufferedRandom(FullDisk(file, "r+"))
+        return open(file, mode)
+
+    monkeypatch.setattr(py7zr.py7zr, "open", open_on_full_disk, raising=False)
+    with pytest.raises(OSError) as caught:
+        with py7zr.SevenZipFile(target, "a", filters=[{"id": py7zr.FILTER_COPY}]) as archive:
+            archive.writestr(bytes(size), "new.bin")
+            if explicit_close:
+                archive.close()
+    assert caught.value.errno == errno.ENOSPC
+    assert target.read_bytes() == before
 
 
 @pytest.mark.files
