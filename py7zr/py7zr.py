@@ -1613,10 +1613,12 @@ class SevenZipFile(contextlib.AbstractContextManager):
             except BaseException:
                 if self._append_backup:
                     self.worker._archive_failed = True  # a second close() must not try to finalize again
-                    try:
-                        self._undo_append()
-                    finally:
-                        self._fpclose()
+                    # A failure here must not replace the original error.
+                    with contextlib.suppress(Exception):
+                        try:
+                            self._undo_append()
+                        finally:
+                            self._fpclose()
                 raise
 
         self._fpclose()

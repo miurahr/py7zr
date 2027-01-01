@@ -1286,6 +1286,27 @@ def test_append_disk_full_keeps_archive(tmp_path, monkeypatch, size, free, expli
     assert target.read_bytes() == before
 
 
+@pytest.mark.basic
+def test_append_failed_restore_keeps_original_error(tmp_path, monkeypatch):
+    def fail_with(code):
+        def fail():
+            raise OSError(code, os.strerror(code))
+
+        return fail
+
+    target = tmp_path / "target.7z"
+    with py7zr.SevenZipFile(target, "w") as archive:
+        archive.writestr(b"old data", "old.txt")
+
+    archive = py7zr.SevenZipFile(target, "a")
+    archive.writestr(b"new data", "new.txt")
+    monkeypatch.setattr(archive, "_write_flush", fail_with(errno.ENOSPC))
+    monkeypatch.setattr(archive, "_undo_append", fail_with(errno.EIO))
+    with pytest.raises(OSError) as caught:
+        archive.close()
+    assert caught.value.errno == errno.ENOSPC
+
+
 @pytest.mark.files
 def test_compress_absolute_arcname(tmp_path):
     tmp_path.joinpath("src").mkdir()
