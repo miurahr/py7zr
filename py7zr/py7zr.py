@@ -1631,7 +1631,10 @@ class SevenZipFile(contextlib.AbstractContextManager):
             self.worker.register_filelike(f.id, None)
         try:
             self.worker.extract(
-                self.fp, None, parallel=(not self.password_protected), skip_notarget=False
+                self.fp,
+                None,
+                parallel=(not self.password_protected and not self._filePassed),
+                skip_notarget=False,
             )  # TODO: print progress
         except CrcError as crce:
             return crce.args[2]

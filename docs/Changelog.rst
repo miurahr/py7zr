@@ -27,6 +27,8 @@ Fixed
   that cannot be opened for reading raises its ``OSError`` instead of being
   truncated, and a read error while checking whether the file is empty is
   raised as well. (#780)
+- ``testzip()`` no longer raises ``InternalError`` for an archive with several folders
+  that was opened from a file object such as ``BytesIO``.
 
 `v1.1.5`_
 =========
