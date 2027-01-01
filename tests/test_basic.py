@@ -165,6 +165,17 @@ def test_digests_crc_corrupted():
 
 
 @pytest.mark.basic
+def test_digests_file_object_with_multiple_folders():
+    # copy.7z has two folders, each with one stored file of 33 bytes
+    data = bytearray(pathlib.Path(testdata_path).joinpath("copy.7z").read_bytes())
+    with py7zr.SevenZipFile(BytesIO(data)) as archive:
+        assert archive.testzip() is None
+    data[32 + 33] ^= 0xFF  # the first byte of the second folder
+    with py7zr.SevenZipFile(BytesIO(data)) as archive:
+        assert archive.testzip() == "test1.txt"
+
+
+@pytest.mark.basic
 def test_digests_data_corrupted():
     arcfile = os.path.join(testdata_path, "data_corrupted.7z")
     with pytest.raises(lzma.LZMAError):
