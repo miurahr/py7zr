@@ -473,6 +473,21 @@ def test_extract_invalid_targets_message(tmp_path, targets, use_factory):
         assert tmp_path.joinpath("test1.txt").read_bytes() == expected
 
 
+@pytest.mark.basic
+def test_extract_unknown_target_raises(tmp_path):
+    data = BytesIO()
+    with py7zr.SevenZipFile(data, "w") as archive:
+        archive.writestr(b"keep", "dir/keep.txt")
+    data.seek(0)
+    with py7zr.SevenZipFile(data) as archive:
+        with pytest.raises(KeyError, match="not found in archive"):
+            archive.extract(path=tmp_path, targets=["dir/missing.txt"])
+        # A rejected target must not consume the archive: a corrected
+        # recursive directory target (no explicit directory member) works.
+        archive.extract(path=tmp_path, targets=["dir"], recursive=True)
+    assert tmp_path.joinpath("dir/keep.txt").read_bytes() == b"keep"
+
+
 @pytest.mark.api
 def test_basic_append_mode_on_empty_file(tmp_path):
     target = tmp_path.joinpath("test_empty_file.7z")

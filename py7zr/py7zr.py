@@ -1310,6 +1310,10 @@ class SevenZipFile(contextlib.AbstractContextManager):
         :param factory: An optional :class:`WriterFactory`; see
             :meth:`extractall`.
         :raises TypeError: If *targets* is not a collection or ``None``.
+        :raises KeyError: If a target does not match any archive member.
+            With *recursive*, a target also matches when it names a
+            directory containing members, even if the archive has no
+            explicit directory member for it.
         """
         if not self._is_none_or_collection(targets):
             raise TypeError("targets must be a list or set of file names, or None; for a single file, use ['filename']")
@@ -1317,6 +1321,13 @@ class SevenZipFile(contextlib.AbstractContextManager):
         # This also matches the behavior of TarFile
         if targets is not None:
             targets = [remove_trailing_slash(target) for target in targets]
+            member_names = {member.filename for member in self.files}
+            for target in targets:
+                if target in member_names:
+                    continue
+                if recursive and any(name.startswith(target + "/") for name in member_names):
+                    continue
+                raise KeyError(f"'{target}' not found in archive.")
         self._extract(
             path, targets, recursive=recursive, callback=callback, writer_factory=factory, enable_symlink=enable_symlink
         )

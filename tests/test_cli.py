@@ -293,6 +293,16 @@ def test_cli_extract_member(tmp_path):
 
 
 @pytest.mark.cli
+def test_cli_extract_unknown_member(capsys, tmp_path):
+    arcfile = os.path.join(testdata_path, "test_1.7z")
+    cli = py7zr.cli.Cli()
+    assert cli.run(["x", arcfile, str(tmp_path.resolve()), "--files", "missing.txt"]) == 1
+    out, err = capsys.readouterr()
+    assert "missing.txt" in out
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.cli
 def test_cli_encrypted_extract(monkeypatch, tmp_path):
     def _getpasswd():
         return "secret"
