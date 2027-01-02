@@ -380,6 +380,9 @@ class Cli:
                 )
             else:
                 a.extractall(path=args.odir, callback=cb)
+        except KeyError as e:
+            print(f"{e.args[0]} ABORT.")
+            return 1
         except py7zr.exceptions.DecompressionBombError:
             print("Extracted size exceeds the limit. ABORT.")
             return 1
